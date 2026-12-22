@@ -11,6 +11,7 @@ Sections:
   3. concurrency: shared parser in threads (correctness) and processes (scaling);
   4. memory: peak allocation on a large input and growth across rounds.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -20,6 +21,7 @@ import os
 import statistics
 import time
 import tracemalloc
+from collections.abc import Callable
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 
 from qtyparse import QuantityKind, QuantityParser
@@ -47,7 +49,7 @@ def percentile(sorted_values: list[float], share: float) -> float:
     return sorted_values[index]
 
 
-def signature(text: str) -> tuple:
+def signature(text: str) -> tuple[object, ...]:
     result = []
     for kind in QuantityKind:
         parsed = PARSER.parse_one(text, expected_kind=kind)
@@ -63,7 +65,10 @@ def parse_chunk(rows: list[str]) -> int:
 
 
 def bench_dataset(rows: list[str], passes: int) -> None:
-    print(f"\n## 1. parse_one on dataset: {len(rows)} rows x {len(QuantityKind)} kinds x {passes} passes")
+    print(
+        f"\n## 1. parse_one on dataset: "
+        f"{len(rows)} rows x {len(QuantityKind)} kinds x {passes} passes"
+    )
     for text in rows[:500]:
         signature(text)  # warm-up
 
@@ -78,12 +83,18 @@ def bench_dataset(rows: list[str], passes: int) -> None:
     elapsed = time.perf_counter() - started
 
     latencies_us.sort()
-    print(f"calls: {len(latencies_us)}, wall: {elapsed:.2f} s, "
-          f"throughput: {len(latencies_us) / elapsed:,.0f} calls/s (1 core)")
-    print("latency, us: " + ", ".join(
-        f"p{share * 100:g}={percentile(latencies_us, share):.1f}"
-        for share in (0.5, 0.9, 0.99, 0.999)
-    ) + f", max={latencies_us[-1]:.1f}, mean={statistics.fmean(latencies_us):.1f}")
+    print(
+        f"calls: {len(latencies_us)}, wall: {elapsed:.2f} s, "
+        f"throughput: {len(latencies_us) / elapsed:,.0f} calls/s (1 core)"
+    )
+    print(
+        "latency, us: "
+        + ", ".join(
+            f"p{share * 100:g}={percentile(latencies_us, share):.1f}"
+            for share in (0.5, 0.9, 0.99, 0.999)
+        )
+        + f", max={latencies_us[-1]:.1f}, mean={statistics.fmean(latencies_us):.1f}"
+    )
 
     slowest = sorted(rows, key=len)[-3:]
     print("longest rows:", [len(text) for text in slowest], "chars")
@@ -102,13 +113,13 @@ def bench_scaling(rows: list[str], quick: bool) -> None:
     print("\n## 2. long and adversarial inputs (time for 1x and 4x size, ratio ~4 = linear)")
     realistic = " ".join(rows)
     base = 50_000 if quick else 200_000
-    generators = {
+    generators: dict[str, Callable[[int], str]] = {
         "real names": lambda size: (realistic * (size // len(realistic) + 1))[:size],
         "digits only '1 '": lambda size: "1 " * (size // 2),
         "ranges '1-'": lambda size: "1-" * (size // 2),
         "labels '#1 кг '": lambda size: "#1 кг " * (size // 6),
         "reversed 'г 1 '": lambda size: "г 1 " * (size // 4),
-        "nbsp groups": lambda size: "1 000 " * (size // 6),
+        "nbsp groups": lambda size: "1\u00a0000 " * (size // 6),
         "units only 'кг '": lambda size: "кг " * (size // 3),
         "no tokens": lambda size: "%" * size,
         "long digit run": lambda size: "9" * size,
@@ -120,8 +131,10 @@ def bench_scaling(rows: list[str], quick: bool) -> None:
         ratio = large_time / small_time if small_time else float("nan")
         speed = len(large) / large_time / 1e6 if large_time else float("inf")
         flag = "  <-- non-linear" if ratio > 6 else ""
-        print(f"{name:<20}{len(small):>10}{small_time * 1e3:>10.1f}{large_time * 1e3:>10.1f}"
-              f"{ratio:>8.2f}{speed:>8.2f}{flag}")
+        print(
+            f"{name:<20}{len(small):>10}{small_time * 1e3:>10.1f}{large_time * 1e3:>10.1f}"
+            f"{ratio:>8.2f}{speed:>8.2f}{flag}"
+        )
 
 
 def bench_concurrency(rows: list[str], quick: bool) -> None:
@@ -131,13 +144,16 @@ def bench_concurrency(rows: list[str], quick: bool) -> None:
     expected = [signature(text) for text in sample]
     with ThreadPoolExecutor(max_workers=8) as pool:
         actual = list(pool.map(signature, sample, chunksize=64))
-    mismatches = sum(1 for left, right in zip(expected, actual) if left != right)
-    print(f"threads x8, shared parser: {len(sample)} rows, mismatches with sequential run: {mismatches}")
+    mismatches = sum(1 for left, right in zip(expected, actual, strict=True) if left != right)
+    print(
+        f"threads x8, shared parser: {len(sample)} rows, "
+        f"mismatches with sequential run: {mismatches}"
+    )
 
     for workers in (1, 2, 4, 8):
         if workers > 1 and workers > (os.cpu_count() or 1):
             break
-        chunks = [sample[index::workers * 4] for index in range(workers * 4)]
+        chunks = [sample[index :: workers * 4] for index in range(workers * 4)]
         with ThreadPoolExecutor(max_workers=workers) as pool:
             started = time.perf_counter()
             list(pool.map(parse_chunk, chunks))
@@ -148,8 +164,10 @@ def bench_concurrency(rows: list[str], quick: bool) -> None:
             list(pool.map(parse_chunk, chunks))
             process_time = time.perf_counter() - started
         calls = len(sample) * len(QuantityKind)
-        print(f"workers={workers}: threads {calls / thread_time:>10,.0f} calls/s, "
-              f"processes {calls / process_time:>10,.0f} calls/s")
+        print(
+            f"workers={workers}: threads {calls / thread_time:>10,.0f} calls/s, "
+            f"processes {calls / process_time:>10,.0f} calls/s"
+        )
 
 
 def bench_memory(rows: list[str]) -> None:
@@ -159,8 +177,10 @@ def bench_memory(rows: list[str]) -> None:
     PARSER.extract_all(text)
     _, peak = tracemalloc.get_traced_memory()
     tracemalloc.stop()
-    print(f"extract_all on {len(text) / 1e6:.1f} MB text: peak {peak / 1e6:.1f} MB "
-          f"({peak / len(text):.0f} bytes per input char)")
+    print(
+        f"extract_all on {len(text) / 1e6:.1f} MB text: peak {peak / 1e6:.1f} MB "
+        f"({peak / len(text):.0f} bytes per input char)"
+    )
 
     tracemalloc.start()
     sizes = []

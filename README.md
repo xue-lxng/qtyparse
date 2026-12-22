@@ -8,9 +8,9 @@ from qtyparse import QuantityKind, QuantityParser
 
 parser = QuantityParser()
 result = parser.parse_one("Сүт Milk 1,5 литрлік", expected_kind=QuantityKind.volume)
-result.status          # ParseStatus.parsed
+result.status  # ParseStatus.parsed
 result.quantity.value  # Decimal("1500")
-result.quantity.unit   # Unit.milliliter
+result.quantity.unit  # Unit.milliliter
 ```
 
 Масса приводится к граммам, объём к миллилитрам, количество к штукам.

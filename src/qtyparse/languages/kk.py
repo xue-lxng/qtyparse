@@ -1,5 +1,14 @@
+"""Kazakh vocabulary."""
+
 from qtyparse.languages.base import (
-    GRAM, KILOGRAM, LITER, MILLILITER, PIECE, Language, aliases, number_words,
+    GRAM,
+    KILOGRAM,
+    LITER,
+    MILLILITER,
+    PIECE,
+    Language,
+    aliases,
+    number_words,
 )
 
 KAZAKH = Language(

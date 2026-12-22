@@ -1,5 +1,15 @@
+"""English vocabulary."""
+
 from qtyparse.languages.base import (
-    CENTILITER, GRAM, KILOGRAM, LITER, MILLILITER, PIECE, Language, aliases, number_words,
+    CENTILITER,
+    GRAM,
+    KILOGRAM,
+    LITER,
+    MILLILITER,
+    PIECE,
+    Language,
+    aliases,
+    number_words,
 )
 
 ENGLISH = Language(

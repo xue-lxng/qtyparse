@@ -1,8 +1,10 @@
-"""Built-in languages. To add one, create a module with a ``Language`` and list it here."""
+"""Built-in languages. A new one needs a module here and a place in ``LANGUAGES``."""
+
 from __future__ import annotations
 
+from collections.abc import Iterable
 from decimal import Decimal
-from typing import Iterable, TypeVar
+from typing import TypeVar
 
 from qtyparse.languages.base import Language, UnitDef
 from qtyparse.languages.en import ENGLISH
@@ -17,6 +19,7 @@ _Meaning = TypeVar("_Meaning", UnitDef, Decimal)
 
 
 def resolve_languages(languages: Iterable[str | Language] | None) -> tuple[Language, ...]:
+    """Turn language codes into languages; ``None`` means all built-in ones."""
     if languages is None:
         return tuple(LANGUAGES.values())
     if isinstance(languages, (str, Language)):
@@ -26,7 +29,9 @@ def resolve_languages(languages: Iterable[str | Language] | None) -> tuple[Langu
     for language in languages:
         if isinstance(language, str):
             if language not in LANGUAGES:
-                raise ValueError(f"Unknown language {language!r}, available: {', '.join(LANGUAGES)}")
+                raise ValueError(
+                    f"Unknown language {language!r}, available: {', '.join(LANGUAGES)}"
+                )
             language = LANGUAGES[language]
         result.append(language)
     if not result:
@@ -35,7 +40,7 @@ def resolve_languages(languages: Iterable[str | Language] | None) -> tuple[Langu
 
 
 def merge_vocabularies(
-        languages: Iterable[Language],
+    languages: Iterable[Language],
 ) -> tuple[dict[str, UnitDef], dict[str, Decimal]]:
     """Join the words of all languages; a word may repeat only with the same meaning."""
     units: dict[str, UnitDef] = {}

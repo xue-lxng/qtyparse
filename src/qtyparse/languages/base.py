@@ -1,15 +1,23 @@
+"""Building blocks for language vocabularies."""
+
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from decimal import Decimal
-from typing import Mapping
 
 from qtyparse.models import QuantityKind, Unit
 
 
 @dataclass(frozen=True, slots=True)
 class UnitDef:
-    """What a unit word means: ``value * multiplier`` gives the amount in ``unit``."""
+    """Meaning of a unit word.
+
+    Attributes:
+        kind: What the unit measures.
+        unit: Unit the value is converted to.
+        multiplier: How many grams, milliliters or pieces one such unit holds.
+    """
 
     kind: QuantityKind
     unit: Unit
@@ -26,10 +34,14 @@ PIECE = UnitDef(QuantityKind.count, Unit.piece, Decimal("1"))
 
 @dataclass(frozen=True, slots=True, eq=False)
 class Language:
-    """Vocabulary of one language.
+    """Vocabulary of one language. Case does not matter.
 
-    ``unit_suffixes`` are endings that may follow any unit of two or more letters:
-    Kazakh ``литр`` + ``лік`` = ``литрлік``.
+    Attributes:
+        code: Short name such as ``en``.
+        units: Unit words and their meanings.
+        numbers: Number words and their values.
+        unit_suffixes: Endings allowed after units of two or more letters:
+            Kazakh ``литр`` + ``лік`` = ``литрлік``.
     """
 
     code: str
@@ -39,6 +51,7 @@ class Language:
 
 
 def aliases(definition: UnitDef, words: str) -> dict[str, UnitDef]:
+    """Give every word in a space-separated string the same meaning."""
     return dict.fromkeys(words.split(), definition)
 
 
