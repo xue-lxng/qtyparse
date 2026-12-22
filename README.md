@@ -1,38 +1,84 @@
 # qtyparse
 
-Достаёт массу, объём и количество штук из названий товаров на русском, английском и казахском.
-Python 3.11+, без зависимостей.
+[Русская версия](https://github.com/xue-lxng/qtyparse/blob/main/README.ru.md)
+
+Extracts mass, volume and count from product names in Russian, English and Kazakh.
+Python 3.11+, no dependencies.
 
 ```python
 from qtyparse import QuantityKind, QuantityParser
 
 parser = QuantityParser()
 result = parser.parse_one("Сүт Milk 1,5 литрлік", expected_kind=QuantityKind.volume)
-result.status  # ParseStatus.parsed
-result.quantity.value  # Decimal("1500")
-result.quantity.unit  # Unit.milliliter
+
+assert result.status == "parsed"
+assert result.quantity.value == 1500
+assert result.quantity.unit == "ml"
 ```
 
-Масса приводится к граммам, объём к миллилитрам, количество к штукам.
+Mass is converted to grams, volume to milliliters, count to pieces. Values are `Decimal`.
 
-- `parse_one(text, expected_kind=...)` возвращает одно значение и статус: `parsed`, `not_found`,
-  `ambiguous` (несколько близких вариантов) или `low_confidence`.
-- `extract_all(text)` возвращает всех кандидатов с уверенностью и причинами.
+## Installation
 
-Уверенность — эвристическая оценка, а не вероятность.
+```bash
+pip install qtyparse
+```
 
-## Языки
+## Usage
 
-По умолчанию включены все: `ru`, `en`, `kk`. Набор можно сузить:
+`parse_one` looks for one quantity of the kind you ask for and returns a status:
+
+| Status | Meaning | Example, asking for mass |
+|---|---|---|
+| `parsed` | One value was accepted | `Rice 500 g` |
+| `not_found` | No quantity of this kind | `Milk 1 l` |
+| `ambiguous` | Close candidates have different values | `250 g + 100 g free` |
+| `low_confidence` | The best candidate is below the threshold | `250-300 g` |
+
+`result.quantity` is `None` unless the status is `parsed`. The rejected options are in
+`result.candidates`.
+
+`extract_all` returns every candidate of every kind, most confident first:
 
 ```python
-QuantityParser(["ru", "kk"])
+from qtyparse import QuantityParser
+
+candidates = QuantityParser().extract_all("Eggs 10 pcs / 600 g")
+found = {(str(c.quantity.value), str(c.quantity.unit)) for c in candidates}
+
+assert found == {("10", "pcs"), ("600", "g")}
 ```
 
-Свой язык:
+### Confidence
+
+Confidence is a heuristic score from 0 to 1, not a probability. `parse_one` accepts 0.85 and above;
+change this with `auto_accept_threshold`. Each candidate lists what affected its score in `reasons`:
+
+| Reason | Effect |
+|---|---|
+| `adjacent_number_and_unit` | starts at 0.95 |
+| `nearby_number_and_unit` | starts at 0.75 |
+| `reversed_order` (`грамм 400`) | −0.10 |
+| `number_written_as_word` (`two liters`) | −0.08 |
+| `number_in_range_or_fraction` (`0.5-1 l`, `1/2 l`) | −0.20 |
+| `unit_with_trailing_dot` (`0.5 л.`) | −0.03 |
+| `expected_dimension_match` | +0.05 |
+
+## Languages
+
+`ru`, `en` and `kk` are all enabled by default. To use some of them, pass their codes:
+
+```python
+from qtyparse import QuantityParser
+
+parser = QuantityParser(["ru", "kk"])
+```
+
+You can also define your own language:
 
 ```python
 from decimal import Decimal
+
 from qtyparse import Language, QuantityKind, QuantityParser, Unit, UnitDef
 
 german = Language(
@@ -40,22 +86,27 @@ german = Language(
     units={"stück": UnitDef(QuantityKind.count, Unit.piece, Decimal(1))},
     numbers={"zwölf": Decimal(12)},
 )
-QuantityParser(["en", german])
+result = QuantityParser(["en", german]).parse_one("Zwölf Stück", expected_kind=QuantityKind.count)
+
+assert result.quantity.value == 12
 ```
 
-Чтобы добавить язык в библиотеку, создайте модуль в `src/qtyparse/languages/`, добавьте его в `LANGUAGES`
-и напишите тесты. Если слово в двух языках значит разное, `QuantityParser` выдаст `ValueError`.
+If a word means different things in two enabled languages, `QuantityParser` raises `ValueError`.
 
-## Ограничения
+## Limitations
 
-- Унции и фунты не поддерживаются.
-- Мультипаки («6x200 мл») не перемножаются.
-- Обозначения моделей с `G` похожи на граммы: `5G` читается как 5 г.
+- Multipacks are not multiplied. `6x200 ml` returns 200 ml with the status `parsed`.
+- `5G` in a phone name is read as 5 grams.
+- Ounces and pounds are not supported.
 
-## Разработка
+## Contributing
 
-```bash
-pip install -e .
-python -m unittest discover -s tests -t .
-python benchmarks/bench.py --quick [--dataset names.csv]
-```
+A product name that parses wrong is already a useful
+[issue](https://github.com/xue-lxng/qtyparse/issues/new/choose).
+[CONTRIBUTING.md](https://github.com/xue-lxng/qtyparse/blob/main/CONTRIBUTING.md) explains how to add a language or fix a rule.
+
+Until 1.0, minor versions may change the API. Changes are listed in [CHANGELOG.md](https://github.com/xue-lxng/qtyparse/blob/main/CHANGELOG.md).
+
+## License
+
+[MIT](https://github.com/xue-lxng/qtyparse/blob/main/LICENSE)
