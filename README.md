@@ -91,6 +91,10 @@ result = QuantityParser(["en", german]).parse_one("Zwölf Stück", expected_kind
 assert result.quantity.value == 12
 ```
 
+Units and numbers must be single words of letters, without spaces or digits. Write units without a
+trailing dot (`stk`, not `stk.`), the parser accepts both forms in text. Scripts with
+combining vowel signs, such as Hindi and Thai, are not supported.
+
 If a word means different things in two enabled languages, `QuantityParser` raises `ValueError`.
 
 ## Limitations

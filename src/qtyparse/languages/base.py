@@ -36,6 +36,9 @@ PIECE = UnitDef(QuantityKind.count, Unit.piece, Decimal("1"))
 class Language:
     """Vocabulary of one language. Case does not matter.
 
+    Units and numbers are single words of letters, without spaces or digits.
+    Write units without a trailing dot, the parser accepts both forms in text.
+
     Attributes:
         code: Short name such as ``en``.
         units: Unit words and their meanings.

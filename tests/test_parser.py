@@ -43,6 +43,7 @@ def test_extract_all_returns_every_kind(parser: QuantityParser) -> None:
         ("Объём, л: 1,5", VOLUME, "1500"),
         ("Объём, мл: 500", VOLUME, "500"),
         ("2 штуки грамм 400", MASS, "400"),
+        ("0 грамм 400", MASS, "400"),
         ("2 штуки грамм 400", COUNT, "2"),
     ],
 )
@@ -95,6 +96,7 @@ def test_number_after_a_complete_pair_is_ignored(
         ("10\u00a0000 шт", COUNT, "10000"),
         ("1\u00a0250,5 г", MASS, "1250.5"),
         ("Артикул 12345 500 мл", VOLUME, "500"),
+        ("Артикул 12\u00a03456 г", MASS, "3456"),
         ("шт 2 50 грамм", MASS, "50"),
     ],
 )
@@ -151,6 +153,7 @@ def test_labels_are_not_quantities(parser: QuantityParser, text: str, kind: Quan
         ("0,5-1 л", VOLUME),
         ("Объём 1,5/2 л", VOLUME),
         ("0,5 – 1 л", VOLUME),
+        ("0,5—1 л", VOLUME),
         ("250-300 г", MASS),
     ],
 )
@@ -185,6 +188,7 @@ def test_number_word_lowers_confidence(parser: QuantityParser) -> None:
         ("1" * 40 + " мл", VOLUME),
         ("0," + "1" * 40 + " л", VOLUME),
         ("4601234567890 г", MASS),
+        ("0,1234567 л", VOLUME),
         ("1\u00a0000\u00a0000\u00a0000 г", MASS),
     ],
 )

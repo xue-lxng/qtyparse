@@ -10,7 +10,7 @@ from decimal import Decimal, InvalidOperation
 from qtyparse.languages.base import UnitDef
 
 # A regular space does not group digits: "сорт 2 700 г" is grade 2 and 700 g.
-# Words take letters of any script, otherwise "5 гүл" would split into "5 г" and "л".
+# Words take any letters: a fixed alphabet would split "5 гүл" into "5 г" and "л".
 _TOKEN = re.compile(
     r"(?<!\d)\d{1,3}(?:[\u00a0\u202f]\d{3}(?!\d))+(?:[.,]\d+)?"
     r"|\d+(?:[.,]\d+)?"
@@ -64,9 +64,9 @@ def scan(text: str, units: Mapping[str, UnitDef], numbers: Mapping[str, Decimal]
         word = token.rstrip(".")
         if word in units:
             found_units.append(UnitToken(word, units[word], index, token != word))
-        elif _is_label(match, text):
+        if _is_label(match, text):
             continue
-        elif token in numbers:
+        if token in numbers:
             found_numbers[index] = NumberToken(numbers[token], index, is_word=True)
         elif token[0].isdigit():
             value = _parse_number(token)

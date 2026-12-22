@@ -3,6 +3,7 @@ from decimal import Decimal
 import pytest
 
 from qtyparse import Language, ParseStatus, QuantityKind, QuantityParser, Unit, UnitDef
+from qtyparse.languages import LANGUAGES
 from tests.helpers import COUNT, MASS, VOLUME, assert_parsed, assert_status
 
 PIECE = UnitDef(COUNT, Unit.piece, Decimal(1))
@@ -47,6 +48,13 @@ def test_custom_language(text: str, kind: QuantityKind, expected: str) -> None:
     assert_parsed(QuantityParser([german, "en"]), text, kind, expected)
 
 
+def test_abbreviation_can_be_both_unit_and_number() -> None:
+    language = Language(
+        code="xx", units={"doz": PIECE, "pcs": PIECE}, numbers={"doz.": Decimal(12)}
+    )
+    assert_parsed(QuantityParser([language]), "doz. pcs", COUNT, "12")
+
+
 @pytest.mark.parametrize(
     "other",
     [
@@ -62,8 +70,8 @@ def test_conflicting_words_are_rejected(other: Language) -> None:
 
 
 def test_unknown_language() -> None:
-    with pytest.raises(ValueError, match=r"'fr'.*ru, en, kk"):
-        QuantityParser(["fr"])
+    with pytest.raises(ValueError, match=f"'unknown'.*{', '.join(LANGUAGES)}"):
+        QuantityParser(["unknown"])
 
 
 def test_empty_language_list() -> None:

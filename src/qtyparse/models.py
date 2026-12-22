@@ -43,8 +43,8 @@ class Reason(StrEnum):
     """Why a candidate got its confidence.
 
     Attributes:
-        adjacent_number_and_unit: Nothing stands between the number and the unit.
-        nearby_number_and_unit: Other words stand between them.
+        adjacent_number_and_unit: No word or number stands between the number and the unit.
+        nearby_number_and_unit: Another word or number stands between them.
         reversed_order: The unit comes first: ``грамм 400``.
         number_written_as_word: ``два литра``.
         number_in_range_or_fraction: ``0,5-1 л`` or ``1/2 л``.
