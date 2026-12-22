@@ -1,172 +1,100 @@
-"""Rule-based engine. It knows no words of any particular language."""
+"""Pairs numbers with units and picks the result."""
+
 from __future__ import annotations
 
-import re
-from dataclasses import dataclass
-from decimal import Decimal, InvalidOperation
-from typing import Iterable
+from collections.abc import Iterable
+from decimal import Decimal
 
-from qtyparse.languages.base import Language
+from qtyparse._scoring import score
+from qtyparse._tokenizer import NumberToken, Scan, UnitToken, scan
 from qtyparse.languages import merge_vocabularies, resolve_languages
+from qtyparse.languages.base import Language
 from qtyparse.models import (
     NormalizedQuantity,
     ParseStatus,
     QuantityCandidate,
     QuantityKind,
     QuantityParseResult,
-    Reason,
-    Unit,
 )
 
 
-@dataclass(frozen=True, slots=True)
-class _Token:
-    text: str
-    index: int
-    start: int
-    end: int
-
-
-@dataclass(frozen=True, slots=True)
-class _NumberToken:
-    value: Decimal
-    index: int
-    source: str  # digit | word
-    in_range: bool = False  # part of "0,5-1" or "1/2"
-
-
-@dataclass(frozen=True, slots=True)
-class _UnitToken:
-    raw_unit: str
-    kind: QuantityKind
-    target_unit: Unit
-    multiplier: Decimal
-    index: int
-    has_trailing_dot: bool
-
-
 class QuantityParser:
-    """Extracts mass, volume and count quantities from loosely formatted product names.
+    """Extracts mass, volume and count from product names.
 
-    Words are supplied by languages (see ``qtyparse.languages``); all enabled
-    languages are matched in one pass, so mixed-language names work.
+    All enabled languages are matched in one pass, so a name may mix them.
+    A parser keeps no state between calls and can be shared between threads.
 
-    This parser is intentionally rule-based and conservative. Its confidence is a
-    heuristic score, not a calibrated probability. Use ParseStatus and the reasons
-    field to decide whether a value may be saved automatically.
+    Attributes:
+        languages: Enabled languages.
     """
 
-    # Words are runs of letters of any script: a partial alphabet would split
-    # "гүл" into "г" and "л" and read "5 гүл" (5 flowers) as 5 grams.
-    #
-    # The first alternative keeps digit groups ("1 500") as one number, but
-    # only with a non-breaking or narrow no-break space. A regular space is not
-    # a group separator: in product names "сорт 2 700 г" or "№4 400гр" is a
-    # grade/number followed by the weight (22 of 22 cases in szpt_dataset.csv).
-    TOKEN_PATTERN = re.compile(
-        r"(?<!\d)\d{1,3}(?:[  ]\d{3}(?!\d))+(?:[.,]\d+)?"
-        r"|\d+(?:[.,]\d+)?"
-        r"|[^\W\d_²³¹¼-¾]+\.?",
-    )
-    DIGIT_GROUP_SEPARATORS = str.maketrans("", "", "  ")
-    RANGE_SEPARATORS = frozenset({"-", "–", "—", "/"})
-    RANGE_PENALTY = Decimal("0.20")
-    LABEL_PREFIXES = frozenset({"#", "№"})
-
-    # Longer digit runs are article numbers or barcodes, not quantities; the
-    # limits also keep every product within Decimal's default 28-digit precision.
-    MAX_INTEGER_DIGITS = 9
-    MAX_FRACTION_DIGITS = 6
-
     def __init__(self, languages: Iterable[str | Language] | None = None) -> None:
-        """Use the given languages (codes or ``Language`` objects); all built-in ones by default."""
+        """Create a parser.
+
+        Args:
+            languages: Language codes or ``Language`` objects. All built-in languages by default.
+
+        Raises:
+            ValueError: If a code is unknown, the list is empty, or a word means
+                different things in the chosen languages.
+        """
         self.languages = resolve_languages(languages)
         self._units, self._numbers = merge_vocabularies(self.languages)
 
     def extract_all(
-            self,
-            text: str,
-            *,
-            expected_kind: QuantityKind | None = None,
-            max_token_distance: int = 2,
+        self,
+        text: str,
+        *,
+        expected_kind: QuantityKind | None = None,
+        max_token_distance: int = 2,
     ) -> tuple[QuantityCandidate, ...]:
-        """Return every plausible number-unit pair, ordered by confidence.
+        """Return every plausible quantity, most confident first.
 
-        A pair with reversed order (for example, ``грамм 400``) is accepted with
-        a small confidence penalty, except for single-letter units such as ``г.``
-        or ``л.`` written with a dot, which are too often ordinary abbreviations
-        (``г. Москва``, ``л. 3``); ``Вес, г: 400`` is still accepted. Reversed
-        order is also skipped when the unit already has a number on its left
-        (``700г 1 категория``). A number directly followed by a unit is bound
-        to that unit and is not paired with others. Labels such as ``№4`` or
-        ``#1`` are never quantities. Numbers from a range or fraction (``0,5-1 л``, ``1/2 л``)
-        are penalized below the default auto-accept threshold. Candidate
-        generation does not resolve which quantity is the product's main
-        attribute.
+        Args:
+            text: Product name.
+            expected_kind: Return only this kind.
+            max_token_distance: How far a number may be from its unit, in words and numbers.
+
+        Raises:
+            ValueError: If ``max_token_distance`` is less than 1.
         """
         if max_token_distance < 1:
             raise ValueError("max_token_distance must be at least 1")
 
-        tokens = self._tokenize(text)
-        numbers_by_index = {
-            number.index: number for number in self._extract_numbers(tokens, text)
-        }
-        units = self._extract_units(tokens)
-        unit_indexes = {unit.index for unit in units}
-        max_token_distance = min(max_token_distance, len(tokens))
-        offsets = [
-            offset
-            for offset in range(-max_token_distance, max_token_distance + 1)
-            if offset != 0
-        ]
+        found = scan(text, self._units, self._numbers)
+        distance = min(max_token_distance, found.token_count)
+        unit_indexes = {unit.index for unit in found.units}
 
-        candidates: list[QuantityCandidate] = []
-        for unit in units:
-            if expected_kind is not None and unit.kind != expected_kind:
+        candidates = []
+        for unit in found.units:
+            if expected_kind is not None and unit.definition.kind != expected_kind:
                 continue
+            for index in range(unit.index - distance, unit.index + distance + 1):
+                number = found.numbers.get(index)
+                if number is not None and _can_pair(number, unit, found, unit_indexes):
+                    candidates.append(_make_candidate(number, unit, expected_kind))
 
-            nearby_numbers = (
-                numbers_by_index[unit.index + offset]
-                for offset in offsets
-                if unit.index + offset in numbers_by_index
-            )
-            for number in nearby_numbers:
-                if number.value <= 0:
-                    continue
-                own_unit_index = number.index + 1
-                if own_unit_index in unit_indexes and own_unit_index != unit.index:
-                    continue
-                if unit.index < number.index:
-                    is_dotted_single_letter = len(unit.raw_unit) == 1 and unit.has_trailing_dot
-                    # "700г 1 категория", "700г #1", "~1кг*6": the unit already
-                    # has its number on the left, so the right one is unrelated.
-                    left_number = numbers_by_index.get(unit.index - 1)
-                    has_left_number = left_number is not None and left_number.value > 0
-                    if is_dotted_single_letter or has_left_number:
-                        continue
-                candidate = self._make_candidate(
-                    number=number,
-                    unit=unit,
-                    expected_kind=expected_kind,
-                )
-                candidates.append(candidate)
-
-        return self._deduplicate_and_sort(candidates)
+        candidates.sort(
+            key=lambda item: (-item.confidence, item.value_token_index, item.unit_token_index)
+        )
+        return tuple(candidates)
 
     def parse_one(
-            self,
-            text: str,
-            *,
-            expected_kind: QuantityKind,
-            auto_accept_threshold: Decimal = Decimal("0.85"),
-            ambiguity_delta: Decimal = Decimal("0.10"),
+        self,
+        text: str,
+        *,
+        expected_kind: QuantityKind,
+        auto_accept_threshold: Decimal = Decimal("0.85"),
+        ambiguity_delta: Decimal = Decimal("0.10"),
     ) -> QuantityParseResult:
-        """Resolve exactly one quantity of the requested kind.
+        """Find the quantity of the requested kind.
 
-        - no candidates: ``not_found``
-        - two materially different close candidates: ``ambiguous``
-        - best candidate below threshold: ``low_confidence``
-        - otherwise: ``parsed``
+        Args:
+            text: Product name.
+            expected_kind: Kind to look for.
+            auto_accept_threshold: Lowest confidence that is accepted.
+            ambiguity_delta: Candidates with different values and confidence this close
+                to the best one make the result ambiguous.
         """
         candidates = self.extract_all(text, expected_kind=expected_kind)
         if not candidates:
@@ -178,212 +106,62 @@ class QuantityParser:
             )
 
         best = candidates[0]
-        competing = [
-            candidate
+        quantity = None
+        warnings: tuple[str, ...] = ()
+        if any(
+            candidate.quantity.value != best.quantity.value
+            and best.confidence - candidate.confidence <= ambiguity_delta
             for candidate in candidates[1:]
-            if candidate.quantity.value != best.quantity.value
-               and best.confidence - candidate.confidence <= ambiguity_delta
-        ]
-        if competing:
-            return QuantityParseResult(
-                status=ParseStatus.ambiguous,
-                quantity=None,
-                confidence=best.confidence,
-                candidates=candidates,
-                warnings=("Several close candidates have different values",),
-            )
-
-        if best.confidence < auto_accept_threshold:
-            return QuantityParseResult(
-                status=ParseStatus.low_confidence,
-                quantity=None,
-                confidence=best.confidence,
-                candidates=candidates,
-                warnings=("Best candidate is below auto-accept threshold",),
-            )
-
-        return QuantityParseResult(
-            status=ParseStatus.parsed,
-            quantity=best.quantity,
-            confidence=best.confidence,
-            candidates=candidates,
-        )
-
-    def _tokenize(self, text: str) -> list[_Token]:
-        return [
-            _Token(
-                text=match.group(0).lower(),
-                index=index,
-                start=match.start(),
-                end=match.end(),
-            )
-            for index, match in enumerate(self.TOKEN_PATTERN.finditer(text))
-        ]
-
-    def _is_range_part(self, tokens: list[_Token], index: int, text: str) -> bool:
-        """Whether the digit token is joined to a neighbour digit by ``-`` or ``/``."""
-        for left, right in ((index - 1, index), (index, index + 1)):
-            if left < 0 or right >= len(tokens):
-                continue
-            if not (tokens[left].text[0].isdigit() and tokens[right].text[0].isdigit()):
-                continue
-            separator = text[tokens[left].end:tokens[right].start].strip()
-            if separator in self.RANGE_SEPARATORS:
-                return True
-        return False
-
-    def _is_label(self, token: _Token, text: str) -> bool:
-        """Whether the number is an ordinal label: ``№4``, ``#1``, ``№ 2``."""
-        position = token.start - 1
-        while position >= 0 and text[position].isspace():
-            position -= 1
-        return position >= 0 and text[position] in self.LABEL_PREFIXES
-
-    def _extract_numbers(self, tokens: list[_Token], text: str) -> list[_NumberToken]:
-        result: list[_NumberToken] = []
-        for token in tokens:
-            if self._is_label(token, text):
-                continue
-
-            if token.text in self._numbers:
-                result.append(
-                    _NumberToken(
-                        value=self._numbers[token.text],
-                        index=token.index,
-                        source="word",
-                    ),
-                )
-                continue
-
-            if not token.text[0].isdigit():
-                continue
-
-            number_text = token.text.translate(self.DIGIT_GROUP_SEPARATORS).replace(",", ".")
-            integer_part, _, fraction_part = number_text.partition(".")
-            if (
-                    len(integer_part) > self.MAX_INTEGER_DIGITS
-                    or len(fraction_part) > self.MAX_FRACTION_DIGITS
-            ):
-                continue
-
-            try:
-                value = Decimal(number_text)
-            except InvalidOperation:
-                continue
-
-            result.append(
-                _NumberToken(
-                    value=value,
-                    index=token.index,
-                    source="digit",
-                    in_range=self._is_range_part(tokens, token.index, text),
-                ),
-            )
-        return result
-
-    def _extract_units(self, tokens: Iterable[_Token]) -> list[_UnitToken]:
-        result: list[_UnitToken] = []
-        for token in tokens:
-            normalized_unit = token.text.rstrip(".")
-            unit_data = self._units.get(normalized_unit)
-            if unit_data is None:
-                continue
-
-            kind, target_unit, multiplier = unit_data.kind, unit_data.unit, unit_data.multiplier
-            result.append(
-                _UnitToken(
-                    raw_unit=normalized_unit,
-                    kind=kind,
-                    target_unit=target_unit,
-                    multiplier=multiplier,
-                    index=token.index,
-                    has_trailing_dot=token.text != normalized_unit,
-                ),
-            )
-        return result
-
-    def _make_candidate(
-            self,
-            *,
-            number: _NumberToken,
-            unit: _UnitToken,
-            expected_kind: QuantityKind | None,
-    ) -> QuantityCandidate:
-        distance = abs(number.index - unit.index)
-        reasons: list[Reason] = []
-
-        if distance == 1:
-            confidence = Decimal("0.95")
-            reasons.append(Reason.adjacent_number_and_unit)
+        ):
+            status = ParseStatus.ambiguous
+            warnings = ("Several close candidates have different values",)
+        elif best.confidence < auto_accept_threshold:
+            status = ParseStatus.low_confidence
+            warnings = ("Best candidate is below auto-accept threshold",)
         else:
-            confidence = Decimal("0.75")
-            reasons.append(Reason.nearby_number_and_unit)
+            status = ParseStatus.parsed
+            quantity = best.quantity
+        return QuantityParseResult(status, quantity, best.confidence, candidates, warnings)
 
-        if unit.index < number.index:
-            confidence -= Decimal("0.10")
-            reasons.append(Reason.reversed_order)
 
-        if number.source == "word":
-            confidence -= Decimal("0.08")
-            reasons.append(Reason.number_written_as_word)
+def _can_pair(number: NumberToken, unit: UnitToken, found: Scan, unit_indexes: set[int]) -> bool:
+    if number.value <= 0:
+        return False
+    next_index = number.index + 1
+    if next_index in unit_indexes and next_index != unit.index:
+        return False
+    if number.index < unit.index:
+        return True
 
-        if number.in_range:
-            confidence -= self.RANGE_PENALTY
-            reasons.append(Reason.number_in_range_or_fraction)
+    # "г. Москва", "л. 3"
+    if len(unit.text) == 1 and unit.has_trailing_dot:
+        return False
+    # "700г 1 категория"
+    left = found.numbers.get(unit.index - 1)
+    return left is None or left.value <= 0
 
-        if unit.has_trailing_dot:
-            confidence -= Decimal("0.03")
-            reasons.append(Reason.unit_with_trailing_dot)
 
-        if expected_kind is not None and unit.kind == expected_kind:
-            confidence = min(Decimal("1.00"), confidence + Decimal("0.05"))
-            reasons.append(Reason.expected_dimension_match)
-
-        quantity = NormalizedQuantity(
-            value=self._normalize_decimal(number.value * unit.multiplier),
-            unit=unit.target_unit,
-            kind=unit.kind,
+def _make_candidate(
+    number: NumberToken, unit: UnitToken, expected_kind: QuantityKind | None
+) -> QuantityCandidate:
+    confidence, reasons = score(number, unit, expected_kind)
+    return QuantityCandidate(
+        quantity=NormalizedQuantity(
+            value=_strip_zeros(number.value * unit.definition.multiplier),
+            unit=unit.definition.unit,
+            kind=unit.definition.kind,
             source_value=number.value,
-            source_unit=unit.raw_unit,
-        )
-        return QuantityCandidate(
-            quantity=quantity,
-            confidence=max(Decimal("0"), confidence),
-            value_token_index=number.index,
-            unit_token_index=unit.index,
-            reasons=tuple(reasons),
-        )
+            source_unit=unit.text,
+        ),
+        confidence=confidence,
+        value_token_index=number.index,
+        unit_token_index=unit.index,
+        reasons=reasons,
+    )
 
-    @staticmethod
-    def _normalize_decimal(value: Decimal) -> Decimal:
-        # 1500.0 -> 1500, 12.50 -> 12.5; avoids normalize()'s exponent form (1E+3).
-        if value == value.to_integral_value():
-            return value.quantize(Decimal("1"))
-        return value.normalize()
 
-    @staticmethod
-    def _deduplicate_and_sort(
-            candidates: list[QuantityCandidate],
-    ) -> tuple[QuantityCandidate, ...]:
-        unique: dict[tuple[Decimal, Unit, int, int], QuantityCandidate] = {}
-        for candidate in candidates:
-            key = (
-                candidate.quantity.value,
-                candidate.quantity.unit,
-                candidate.value_token_index,
-                candidate.unit_token_index,
-            )
-            previous = unique.get(key)
-            if previous is None or candidate.confidence > previous.confidence:
-                unique[key] = candidate
-
-        return tuple(
-            sorted(
-                unique.values(),
-                key=lambda item: (
-                    -item.confidence,
-                    item.value_token_index,
-                    item.unit_token_index,
-                ),
-            ),
-        )
+def _strip_zeros(value: Decimal) -> Decimal:
+    # normalize() alone turns 1000 into 1E+3.
+    if value == value.to_integral_value():
+        return value.quantize(Decimal("1"))
+    return value.normalize()
