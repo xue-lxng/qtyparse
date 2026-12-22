@@ -1,5 +1,5 @@
 [build-system]
-requires = ["hatchling"]
+requires = ["hatchling>=1.27"]
 build-backend = "hatchling.build"
 
 [project]
@@ -8,7 +8,77 @@ version = "0.1.0"
 description = "Extract mass, volume and count from product names in Russian, English and Kazakh"
 readme = "README.md"
 requires-python = ">=3.11"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "xue_lxng" }]
+keywords = ["parser", "quantity", "units", "product-names", "grocery", "russian", "kazakh"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "Natural Language :: English",
+    "Natural Language :: Russian",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Topic :: Text Processing :: Linguistic",
+    "Typing :: Typed",
+]
 dependencies = []
+
+[project.urls]
+Homepage = "https://github.com/xue-lxng/qtyparse"
+Issues = "https://github.com/xue-lxng/qtyparse/issues"
+Changelog = "https://github.com/xue-lxng/qtyparse/blob/main/CHANGELOG.md"
+
+[dependency-groups]
+dev = [
+    "mypy",
+    "pre-commit",
+    "pytest",
+    "pytest-cov",
+    "ruff",
+]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/qtyparse"]
+
+[tool.hatch.build.targets.sdist]
+include = ["src", "tests", "CHANGELOG.md", "CONTRIBUTING.md", "README.ru.md"]
+
+[tool.ruff]
+line-length = 100
+
+[tool.ruff.lint]
+select = ["B", "D", "E", "F", "I", "RUF", "SIM", "UP"]
+ignore = [
+    "D104", "D105", "D107",
+    # Cyrillic letters are data here, not typos.
+    "RUF001", "RUF002", "RUF003",
+]
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["D"]
+"benchmarks/**" = ["D"]
+
+[tool.mypy]
+strict = true
+files = ["src", "tests", "benchmarks"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "--strict-markers"
+markers = ["slow: timing-sensitive tests"]
+
+[tool.coverage.run]
+branch = true
+source = ["qtyparse"]
+
+[tool.coverage.report]
+fail_under = 95
+show_missing = true
