@@ -60,7 +60,9 @@ change this with `auto_accept_threshold`. Each candidate lists what affected its
 | `nearby_number_and_unit` | starts at 0.75 |
 | `reversed_order` (`грамм 400`) | −0.10 |
 | `number_written_as_word` (`two liters`) | −0.08 |
-| `number_in_range_or_fraction` (`0.5-1 l`, `1/2 l`) | −0.20 |
+| `number_in_range_or_fraction` (`0.5-1 l`, `1/2 l`, `1½ l`) | −0.20 |
+| `possible_thousands_separator` (`1,000 g`) | −0.20 |
+| `possible_year` (`2020 г.`) | −0.20 |
 | `unit_with_trailing_dot` (`0.5 л.`) | −0.03 |
 | `expected_dimension_match` | +0.05 |
 
@@ -100,6 +102,11 @@ If a word means different things in two enabled languages, `QuantityParser` rais
 ## Limitations
 
 - Multipacks are not multiplied. `6x200 ml` returns 200 ml with the status `parsed`.
+- A regular space does not group digits: `1 500 г` is read as 500 g, because in names like
+  `сорт 2 700 г` the first number is a grade. `1,500.5 g` and a non-breaking space work.
+- `1,000 g` may be 1 or 1000 grams, so it gets `low_confidence`. `1,250 kg` is read as 1.25 kg.
+- Whole numbers from 1900 to 2099 before `г` may be years and get `low_confidence`. Multiples of 50,
+  such as `2000 г`, are still read as grams.
 - `5G` in a phone name is read as 5 grams.
 - Ounces and pounds are not supported.
 

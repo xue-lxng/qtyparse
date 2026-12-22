@@ -98,6 +98,6 @@ For maintainers.
 1. Set the version in `pyproject.toml`, run `uv lock` and date the entry in `CHANGELOG.md`.
 2. Merge to `main`, then push a tag: `git tag v0.1.0 && git push origin v0.1.0`.
 
-The release workflow publishes to PyPI. Before the first release, add a
+The release workflow checks that the tagged commit is on `main` and publishes to PyPI. Before the first release, add a
 [pending publisher](https://docs.pypi.org/trusted-publishers/creating-a-project-through-oidc/) on PyPI
 with owner `xue-lxng`, repository `qtyparse`, workflow `release.yml` and environment `pypi`.

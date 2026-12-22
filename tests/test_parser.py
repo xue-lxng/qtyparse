@@ -1,5 +1,5 @@
 import time
-from decimal import Decimal
+from decimal import Decimal, localcontext
 
 import pytest
 
@@ -155,6 +155,9 @@ def test_labels_are_not_quantities(parser: QuantityParser, text: str, kind: Quan
         ("0,5 – 1 л", VOLUME),
         ("0,5—1 л", VOLUME),
         ("250-300 г", MASS),
+        (".5-1 л", VOLUME),
+        ("1½ л", VOLUME),
+        ("1 ½ л", VOLUME),
     ],
 )
 def test_ranges_and_fractions_are_not_accepted(
@@ -200,7 +203,7 @@ def test_largest_number(parser: QuantityParser) -> None:
     assert_parsed(parser, "999999999,999999 кг", MASS, "999999999999.999")
 
 
-@pytest.mark.parametrize("text", ["Объём 0 мл", "Вес не указан", "Объём 500", "① л"])
+@pytest.mark.parametrize("text", ["Объём 0 мл", "Вес не указан", "Объём 500", "① л", "½ л"])
 def test_not_found(parser: QuantityParser, text: str) -> None:
     assert_status(parser, text, VOLUME, ParseStatus.not_found)
 
@@ -220,6 +223,79 @@ def test_max_token_distance(parser: QuantityParser) -> None:
 
 def test_many_quantities(parser: QuantityParser) -> None:
     assert len(parser.extract_all(" ".join(["5 мл"] * 100))) == 100
+
+
+@pytest.mark.parametrize(
+    ("text", "kind", "expected"),
+    [
+        ("Rice 1,500.5 g", MASS, "1500.5"),
+        ("Reis 1.500,5 g", MASS, "1500.5"),
+        ("1,000,000 pcs", COUNT, "1000000"),
+        ("1.000.000 шт", COUNT, "1000000"),
+        ("Сыр 0,350 кг", MASS, "350"),
+        ("Сыр 1,250 кг", MASS, "1250"),
+        ("Вода 1.500 л", VOLUME, "1500"),
+        ("Шафран 0,125 г", MASS, "0.125"),
+        ("12,50 г", MASS, "12.5"),
+    ],
+)
+def test_thousands_and_decimal_separators(
+    parser: QuantityParser, text: str, kind: QuantityKind, expected: str
+) -> None:
+    assert_parsed(parser, text, kind, expected)
+
+
+@pytest.mark.parametrize(
+    ("text", "kind"), [("Rice 1,000 g", MASS), ("Рис 1.500 г", MASS), ("2,000 pcs", COUNT)]
+)
+def test_possible_thousands_are_not_accepted(
+    parser: QuantityParser, text: str, kind: QuantityKind
+) -> None:
+    assert_status(parser, text, kind, ParseStatus.low_confidence)
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [(".5 l", "500"), ("Cola .33l", "330"), ("(.5 л)", "500"), ("арт.5 л", "5000")],
+)
+def test_decimal_without_leading_zero(parser: QuantityParser, text: str, expected: str) -> None:
+    assert_parsed(parser, text, VOLUME, expected)
+
+
+@pytest.mark.parametrize("text", ["Вино 2020 г.", "Монета 1997 г", "1999г"])
+def test_years_are_not_accepted(parser: QuantityParser, text: str) -> None:
+    assert_status(parser, text, MASS, ParseStatus.low_confidence)
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("Корм 2000 г", "2000"),
+        ("Корм 1950 г", "1950"),
+        ("Корм 2020 гр", "2020"),
+        ("Корм 1899 г", "1899"),
+        ("Корм 2101 г", "2101"),
+        ("Чай 2020 г. 100 г", "100"),
+    ],
+)
+def test_weights_are_not_years(parser: QuantityParser, text: str, expected: str) -> None:
+    assert_parsed(parser, text, MASS, expected)
+
+
+def test_kind_is_validated(parser: QuantityParser) -> None:
+    assert_parsed(parser, "5 г", "mass", "5")  # type: ignore[arg-type]
+    for kind in ("weight", None):
+        with pytest.raises(ValueError, match="not a valid QuantityKind"):
+            parser.parse_one("5 г", expected_kind=kind)  # type: ignore[arg-type]
+    with pytest.raises(ValueError, match="not a valid QuantityKind"):
+        parser.extract_all("5 г", expected_kind="weight")  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize("text", ["Мука 1500 г", "250 г, гр. 400", "два кг", "12,345678 кг"])
+def test_caller_decimal_context_is_ignored(parser: QuantityParser, text: str) -> None:
+    expected = parser.parse_one(text, expected_kind=MASS)
+    with localcontext(prec=1):
+        assert parser.parse_one(text, expected_kind=MASS) == expected
 
 
 @pytest.mark.slow

@@ -13,10 +13,15 @@ from qtyparse.languages.base import UnitDef
 # Words take any letters: a fixed alphabet would split "5 гүл" into "5 г" and "л".
 _TOKEN = re.compile(
     r"(?<!\d)\d{1,3}(?:[\u00a0\u202f]\d{3}(?!\d))+(?:[.,]\d+)?"
+    r"|(?<![\d.,])[1-9]\d{0,2}(?:(?:,\d{3})+\.|(?:\.\d{3})+,)\d+"  # 1,500.5
+    r"|(?<![\d.,])[1-9]\d{0,2}(?:(?:,\d{3}){2,}|(?:\.\d{3}){2,})(?![.,]?\d)"  # 1,000,000
+    r"|(?<![\w.,])\.\d+"  # .5
     r"|\d+(?:[.,]\d+)?"
     r"|[^\W\d_²³¹¼-¾]+\.?",
 )
-_NUMBER_CLEANUP = str.maketrans({"\u00a0": None, "\u202f": None, ",": "."})
+_POSSIBLE_THOUSANDS = re.compile(r"[1-9]\d{0,2}[.,]\d{3}")
+_SPACES = str.maketrans("", "", "\u00a0\u202f")
+_FRACTIONS = frozenset("¼½¾")
 _RANGE_SEPARATORS = frozenset("-–—/")
 _LABEL_PREFIXES = frozenset("#№")
 
@@ -33,6 +38,7 @@ class NumberToken:
     index: int
     is_word: bool = False
     in_range: bool = False
+    maybe_thousands: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -68,16 +74,29 @@ def scan(text: str, units: Mapping[str, UnitDef], numbers: Mapping[str, Decimal]
             continue
         if token in numbers:
             found_numbers[index] = NumberToken(numbers[token], index, is_word=True)
-        elif token[0].isdigit():
+        elif _is_digits(token):
             value = _parse_number(token)
             if value is not None:
-                in_range = _is_range_part(matches, index, text)
-                found_numbers[index] = NumberToken(value, index, in_range=in_range)
+                found_numbers[index] = NumberToken(
+                    value,
+                    index,
+                    in_range=_is_range_part(matches, index, text),
+                    maybe_thousands=_POSSIBLE_THOUSANDS.fullmatch(token) is not None,
+                )
     return Scan(found_numbers, found_units, len(matches))
 
 
+def _is_digits(token: str) -> bool:
+    return token.lstrip(".")[:1].isdigit()
+
+
 def _parse_number(token: str) -> Decimal | None:
-    digits = token.translate(_NUMBER_CLEANUP)
+    digits = token.translate(_SPACES)
+    if "," in digits and "." in digits:
+        digits = digits.replace("," if digits.rfind(",") < digits.rfind(".") else ".", "")
+    elif digits.count(",") > 1 or digits.count(".") > 1:
+        digits = digits.replace(",", "").replace(".", "")
+    digits = digits.replace(",", ".")
     integer, _, fraction = digits.partition(".")
     if len(integer) > _MAX_INTEGER_DIGITS or len(fraction) > _MAX_FRACTION_DIGITS:
         return None
@@ -96,11 +115,16 @@ def _is_label(match: re.Match[str], text: str) -> bool:
 
 
 def _is_range_part(matches: list[re.Match[str]], index: int, text: str) -> bool:
-    """Whether the number is joined to its neighbour: ``0,5-1`` or ``1/2``."""
+    """Whether the number is part of ``0,5-1``, ``1/2`` or ``1½``."""
+    position = matches[index].end()
+    while position < len(text) and text[position].isspace():
+        position += 1
+    if position < len(text) and text[position] in _FRACTIONS:
+        return True
     for left, right in ((index - 1, index), (index, index + 1)):
         if left < 0 or right >= len(matches):
             continue
-        if not (matches[left].group()[0].isdigit() and matches[right].group()[0].isdigit()):
+        if not (_is_digits(matches[left].group()) and _is_digits(matches[right].group())):
             continue
         if text[matches[left].end() : matches[right].start()].strip() in _RANGE_SEPARATORS:
             return True

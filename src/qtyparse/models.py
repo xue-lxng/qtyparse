@@ -47,7 +47,9 @@ class Reason(StrEnum):
         nearby_number_and_unit: Another word or number stands between them.
         reversed_order: The unit comes first: ``грамм 400``.
         number_written_as_word: ``два литра``.
-        number_in_range_or_fraction: ``0,5-1 л`` or ``1/2 л``.
+        number_in_range_or_fraction: ``0,5-1 л``, ``1/2 л`` or ``1½ л``.
+        possible_thousands_separator: ``1,000 g`` may be 1 or 1000 grams.
+        possible_year: ``2020 г.``
         unit_with_trailing_dot: ``0.5 л.``
         expected_dimension_match: The unit has the requested kind.
     """
@@ -57,6 +59,8 @@ class Reason(StrEnum):
     reversed_order = "reversed_order"
     number_written_as_word = "number_written_as_word"
     number_in_range_or_fraction = "number_in_range_or_fraction"
+    possible_thousands_separator = "possible_thousands_separator"
+    possible_year = "possible_year"
     unit_with_trailing_dot = "unit_with_trailing_dot"
     expected_dimension_match = "expected_dimension_match"
 

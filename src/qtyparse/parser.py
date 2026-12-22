@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterable
-from decimal import Decimal
+from decimal import Context, Decimal, localcontext
 
 from qtyparse._scoring import score
 from qtyparse._tokenizer import NumberToken, Scan, UnitToken, scan
@@ -16,6 +16,9 @@ from qtyparse.models import (
     QuantityKind,
     QuantityParseResult,
 )
+
+# Keeps results independent of the caller's decimal context.
+_CONTEXT = Context(prec=28)
 
 
 class QuantityParser:
@@ -54,29 +57,33 @@ class QuantityParser:
             text: Product name.
             expected_kind: Return only this kind.
             max_token_distance: How far a number may be from its unit, in words and numbers.
+                Large values are slow on long texts.
 
         Raises:
-            ValueError: If ``max_token_distance`` is less than 1.
+            ValueError: If ``max_token_distance`` is less than 1 or the kind is unknown.
         """
         if max_token_distance < 1:
             raise ValueError("max_token_distance must be at least 1")
+        if expected_kind is not None:
+            expected_kind = QuantityKind(expected_kind)
 
         found = scan(text, self._units, self._numbers)
         distance = min(max_token_distance, found.token_count)
         unit_indexes = {unit.index for unit in found.units}
 
         candidates = []
-        for unit in found.units:
-            if expected_kind is not None and unit.definition.kind != expected_kind:
-                continue
-            for index in range(unit.index - distance, unit.index + distance + 1):
-                number = found.numbers.get(index)
-                if number is not None and _can_pair(number, unit, found, unit_indexes):
-                    candidates.append(_make_candidate(number, unit, expected_kind))
+        with localcontext(_CONTEXT):
+            for unit in found.units:
+                if expected_kind is not None and unit.definition.kind != expected_kind:
+                    continue
+                for index in range(unit.index - distance, unit.index + distance + 1):
+                    number = found.numbers.get(index)
+                    if number is not None and _can_pair(number, unit, found, unit_indexes):
+                        candidates.append(_make_candidate(number, unit, expected_kind))
 
-        candidates.sort(
-            key=lambda item: (-item.confidence, item.value_token_index, item.unit_token_index)
-        )
+            candidates.sort(
+                key=lambda item: (-item.confidence, item.value_token_index, item.unit_token_index)
+            )
         return tuple(candidates)
 
     def parse_one(
@@ -95,7 +102,11 @@ class QuantityParser:
             auto_accept_threshold: Lowest confidence that is accepted.
             ambiguity_delta: Candidates with different values and confidence this close
                 to the best one make the result ambiguous.
+
+        Raises:
+            ValueError: If the kind is unknown.
         """
+        expected_kind = QuantityKind(expected_kind)
         candidates = self.extract_all(text, expected_kind=expected_kind)
         if not candidates:
             return QuantityParseResult(
@@ -108,11 +119,13 @@ class QuantityParser:
         best = candidates[0]
         quantity = None
         warnings: tuple[str, ...] = ()
-        if any(
-            candidate.quantity.value != best.quantity.value
-            and best.confidence - candidate.confidence <= ambiguity_delta
-            for candidate in candidates[1:]
-        ):
+        with localcontext(_CONTEXT):
+            is_ambiguous = any(
+                candidate.quantity.value != best.quantity.value
+                and best.confidence - candidate.confidence <= ambiguity_delta
+                for candidate in candidates[1:]
+            )
+        if is_ambiguous:
             status = ParseStatus.ambiguous
             warnings = ("Several close candidates have different values",)
         elif best.confidence < auto_accept_threshold:

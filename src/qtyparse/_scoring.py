@@ -12,7 +12,9 @@ NEARBY = Decimal("0.75")
 
 REVERSED_PENALTY = Decimal("0.10")
 WORD_PENALTY = Decimal("0.08")
-RANGE_PENALTY = Decimal("0.20")  # keeps ranges below the default threshold
+RANGE_PENALTY = Decimal("0.20")  # 0.20 is enough to fall below the default threshold
+THOUSANDS_PENALTY = Decimal("0.20")
+YEAR_PENALTY = Decimal("0.20")
 DOT_PENALTY = Decimal("0.03")
 EXPECTED_KIND_BONUS = Decimal("0.05")
 
@@ -37,6 +39,13 @@ def score(
     if number.in_range:
         confidence -= RANGE_PENALTY
         reasons.append(Reason.number_in_range_or_fraction)
+    # "1,250 кг" is a usual weight, "1,000 г" is more likely a kilogram.
+    if number.maybe_thousands and unit.definition.multiplier < 1000:
+        confidence -= THOUSANDS_PENALTY
+        reasons.append(Reason.possible_thousands_separator)
+    if _is_year(number, unit):
+        confidence -= YEAR_PENALTY
+        reasons.append(Reason.possible_year)
     if unit.has_trailing_dot:
         confidence -= DOT_PENALTY
         reasons.append(Reason.unit_with_trailing_dot)
@@ -44,3 +53,14 @@ def score(
         confidence += EXPECTED_KIND_BONUS
         reasons.append(Reason.expected_dimension_match)
     return confidence, tuple(reasons)
+
+
+def _is_year(number: NumberToken, unit: UnitToken) -> bool:
+    """Whether ``г`` may mean a year. Multiples of 50 are common weights: ``2000 г``."""
+    return (
+        unit.text == "г"
+        and unit.index == number.index + 1
+        and 1900 <= number.value <= 2099
+        and number.value % 50 != 0
+        and number.value % 1 == 0
+    )

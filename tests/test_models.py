@@ -1,5 +1,6 @@
 import importlib
 import importlib.metadata
+import importlib.resources
 import json
 import pickle
 
@@ -23,6 +24,10 @@ def test_trailing_dot_reason() -> None:
 def test_result_survives_pickling() -> None:
     result = QuantityParser().parse_one("Молоко 1 л", expected_kind=QuantityKind.volume)
     assert pickle.loads(pickle.dumps(result)) == result
+
+
+def test_package_is_typed() -> None:
+    assert importlib.resources.files("qtyparse").joinpath("py.typed").is_file()
 
 
 def test_version_matches_metadata() -> None:

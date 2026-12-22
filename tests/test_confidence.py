@@ -26,6 +26,9 @@ ADJACENT = Reason.adjacent_number_and_unit
         ("два литра", None, "0.87", (ADJACENT, Reason.number_written_as_word)),
         ("0,5-1 л", None, "0.75", (ADJACENT, Reason.number_in_range_or_fraction)),
         ("0.5 л.", None, "0.92", (ADJACENT, Reason.unit_with_trailing_dot)),
+        ("1½ л", None, "0.75", (ADJACENT, Reason.number_in_range_or_fraction)),
+        ("1,000 г", None, "0.75", (ADJACENT, Reason.possible_thousands_separator)),
+        ("2020 г", None, "0.75", (ADJACENT, Reason.possible_year)),
         ("5 мл", VOLUME, "1.00", (ADJACENT, Reason.expected_dimension_match)),
     ],
 )
