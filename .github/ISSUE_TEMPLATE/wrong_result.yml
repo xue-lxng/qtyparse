@@ -1,0 +1,46 @@
+name: Wrong result
+description: A product name is parsed incorrectly
+labels: [bug]
+body:
+  - type: input
+    id: text
+    attributes:
+      label: Product name
+      description: Copy it exactly, including unusual spaces and punctuation.
+      placeholder: Молоко 3,2% 930 мл
+    validations:
+      required: true
+  - type: dropdown
+    id: kind
+    attributes:
+      label: Kind
+      options: [mass, volume, count]
+    validations:
+      required: true
+  - type: input
+    id: expected
+    attributes:
+      label: Expected result
+      placeholder: 930 ml
+    validations:
+      required: true
+  - type: input
+    id: actual
+    attributes:
+      label: Actual result
+      description: Status and value.
+      placeholder: ambiguous
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: qtyparse version
+      placeholder: 0.1.0
+    validations:
+      required: true
+  - type: textarea
+    id: notes
+    attributes:
+      label: Anything else
+      description: Languages or options passed to the parser, similar names.

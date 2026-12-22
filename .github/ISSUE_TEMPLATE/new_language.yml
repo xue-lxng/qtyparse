@@ -1,0 +1,37 @@
+name: New language
+description: Request or offer a new language
+labels: [enhancement]
+body:
+  - type: input
+    id: language
+    attributes:
+      label: Language and ISO 639-1 code
+      placeholder: German, de
+    validations:
+      required: true
+  - type: textarea
+    id: units
+    attributes:
+      label: Unit words
+      description: Grams, kilograms, milliliters, liters, pieces. Include abbreviations and word forms.
+    validations:
+      required: true
+  - type: textarea
+    id: numbers
+    attributes:
+      label: Numbers from zero to ten
+    validations:
+      required: true
+  - type: textarea
+    id: examples
+    attributes:
+      label: Real product names
+      description: At least three, with mass, volume and count.
+    validations:
+      required: true
+  - type: checkboxes
+    id: pull_request
+    attributes:
+      label: Pull request
+      options:
+        - label: I can open a pull request
