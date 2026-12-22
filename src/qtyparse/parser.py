@@ -6,13 +6,15 @@ from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 from typing import Iterable
 
-from qtyparse.languages import Language, merge_vocabularies, resolve_languages
+from qtyparse.languages.base import Language
+from qtyparse.languages import merge_vocabularies, resolve_languages
 from qtyparse.models import (
     NormalizedQuantity,
     ParseStatus,
     QuantityCandidate,
     QuantityKind,
     QuantityParseResult,
+    Reason,
     Unit,
 )
 
@@ -308,34 +310,34 @@ class QuantityParser:
             expected_kind: QuantityKind | None,
     ) -> QuantityCandidate:
         distance = abs(number.index - unit.index)
-        reasons: list[str] = []
+        reasons: list[Reason] = []
 
         if distance == 1:
             confidence = Decimal("0.95")
-            reasons.append("adjacent_number_and_unit")
+            reasons.append(Reason.adjacent_number_and_unit)
         else:
             confidence = Decimal("0.75")
-            reasons.append("nearby_number_and_unit")
+            reasons.append(Reason.nearby_number_and_unit)
 
         if unit.index < number.index:
             confidence -= Decimal("0.10")
-            reasons.append("reversed_order")
+            reasons.append(Reason.reversed_order)
 
         if number.source == "word":
             confidence -= Decimal("0.08")
-            reasons.append("number_written_as_word")
+            reasons.append(Reason.number_written_as_word)
 
         if number.in_range:
             confidence -= self.RANGE_PENALTY
-            reasons.append("number_in_range_or_fraction")
+            reasons.append(Reason.number_in_range_or_fraction)
 
         if unit.has_trailing_dot:
             confidence -= Decimal("0.03")
-            reasons.append("unit_alias")
+            reasons.append(Reason.unit_with_trailing_dot)
 
         if expected_kind is not None and unit.kind == expected_kind:
             confidence = min(Decimal("1.00"), confidence + Decimal("0.05"))
-            reasons.append("expected_dimension_match")
+            reasons.append(Reason.expected_dimension_match)
 
         quantity = NormalizedQuantity(
             value=self._normalize_decimal(number.value * unit.multiplier),
