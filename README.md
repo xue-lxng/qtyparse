@@ -1,9 +1,27 @@
+<div align="center">
+
 # qtyparse
 
-[Русская версия](https://github.com/xue-lxng/qtyparse/blob/main/README.ru.md)
-
 Extracts mass, volume and count from product names in Russian, English and Kazakh.
-Python 3.11+, no dependencies.
+It has type hints and no dependencies.
+
+[![CI](https://github.com/xue-lxng/qtyparse/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/xue-lxng/qtyparse/actions/workflows/ci.yml)
+[![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-3776ab?logo=python&logoColor=white)](https://www.python.org/)
+[![License: MIT](https://img.shields.io/badge/license-MIT-2ea44f)](https://github.com/xue-lxng/qtyparse/blob/main/LICENSE)
+
+**English** · [Русский](https://github.com/xue-lxng/qtyparse/blob/main/README.ru.md)
+
+<img src="https://raw.githubusercontent.com/xue-lxng/qtyparse/main/assets/hero.svg" width="760" alt="Milk 1.5 liters in Kazakh becomes 1500 ml, flour 2 kg in Russian becomes 2000 g, orange juice two liters becomes 2000 ml, 10 eggs in Kazakh becomes 10 pcs">
+
+</div>
+
+## Installation
+
+```bash
+pip install qtyparse
+```
+
+## Quick start
 
 ```python
 from qtyparse import QuantityKind, QuantityParser
@@ -18,13 +36,9 @@ assert result.quantity.unit == "ml"
 
 Mass is converted to grams, volume to milliliters, count to pieces. Values are `Decimal`.
 
-## Installation
-
-```bash
-pip install qtyparse
-```
-
 ## Usage
+
+### `parse_one`
 
 `parse_one` looks for one quantity of the kind you ask for and returns a status:
 
@@ -37,6 +51,8 @@ pip install qtyparse
 
 `result.quantity` is `None` unless the status is `parsed`. The rejected options are in
 `result.candidates`.
+
+### `extract_all`
 
 `extract_all` returns every candidate of every kind, most confident first:
 
@@ -52,7 +68,10 @@ assert found == {("10", "pcs"), ("600", "g")}
 ### Confidence
 
 Confidence is a heuristic score from 0 to 1, not a probability. `parse_one` accepts 0.85 and above;
-change this with `auto_accept_threshold`. Each candidate lists what affected its score in `reasons`:
+change this with `auto_accept_threshold`. Each candidate lists what affected its score in `reasons`.
+
+<details>
+<summary>All reasons and their effect</summary>
 
 | Reason | Effect |
 |---|---|
@@ -65,6 +84,8 @@ change this with `auto_accept_threshold`. Each candidate lists what affected its
 | `possible_year` (`2020 г.`) | −0.20 |
 | `unit_with_trailing_dot` (`0.5 л.`) | −0.03 |
 | `expected_dimension_match` | +0.05 |
+
+</details>
 
 ## Languages
 
@@ -94,7 +115,7 @@ assert result.quantity.value == 12
 ```
 
 Units and numbers must be single words of letters, without spaces or digits. Write units without a
-trailing dot (`stk`, not `stk.`), the parser accepts both forms in text. Scripts with
+trailing dot (`stk`, not `stk.`); the parser accepts both forms in text. Scripts with
 combining vowel signs, such as Hindi and Thai, are not supported.
 
 If a word means different things in two enabled languages, `QuantityParser` raises `ValueError`.

@@ -1,9 +1,27 @@
+<div align="center">
+
 # qtyparse
 
-[English version](README.md)
-
 Достаёт массу, объём и количество штук из названий товаров на русском, английском и казахском.
-Python 3.11+, без зависимостей.
+Зависимостей нет, аннотации типов есть.
+
+[![CI](https://github.com/xue-lxng/qtyparse/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/xue-lxng/qtyparse/actions/workflows/ci.yml)
+[![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-3776ab?logo=python&logoColor=white)](https://www.python.org/)
+[![License: MIT](https://img.shields.io/badge/license-MIT-2ea44f)](LICENSE)
+
+[English](README.md) · **Русский**
+
+<img src="assets/hero.svg" width="760" alt="Молоко 1,5 литра на казахском превращается в 1500 ml, мука 2 кг в 2000 g, orange juice two liters в 2000 ml, 10 яиц на казахском в 10 pcs">
+
+</div>
+
+## Установка
+
+```bash
+pip install qtyparse
+```
+
+## Быстрый старт
 
 ```python
 from qtyparse import QuantityKind, QuantityParser
@@ -18,13 +36,9 @@ assert result.quantity.unit == "ml"
 
 Масса приводится к граммам, объём к миллилитрам, количество к штукам. Значения имеют тип `Decimal`.
 
-## Установка
-
-```bash
-pip install qtyparse
-```
-
 ## Использование
+
+### `parse_one`
 
 `parse_one` ищет одну величину нужного вида и возвращает статус:
 
@@ -37,6 +51,8 @@ pip install qtyparse
 
 `result.quantity` равно `None` при любом статусе, кроме `parsed`. Отклонённые варианты лежат
 в `result.candidates`.
+
+### `extract_all`
 
 `extract_all` возвращает всех кандидатов всех видов, начиная с самых уверенных:
 
@@ -53,7 +69,10 @@ assert found == {("10", "pcs"), ("600", "g")}
 
 Уверенность считается по правилам и лежит между 0 и 1. Вероятностью она не является. `parse_one`
 принимает значения от 0.85, порог меняется через `auto_accept_threshold`. Что повлияло на оценку,
-видно в `reasons` каждого кандидата:
+видно в `reasons` каждого кандидата.
+
+<details>
+<summary>Все причины и их влияние</summary>
 
 | Причина | Влияние |
 |---|---|
@@ -66,6 +85,8 @@ assert found == {("10", "pcs"), ("600", "g")}
 | `possible_year` (`2020 г.`) | −0.20 |
 | `unit_with_trailing_dot` (`0.5 л.`) | −0.03 |
 | `expected_dimension_match` | +0.05 |
+
+</details>
 
 ## Языки
 
@@ -114,7 +135,7 @@ assert result.quantity.value == 12
 
 ## Как помочь
 
-Нашли название, которое разбирается неверно? Пришлите его в
+Если название разбирается неверно, пришлите его в
 [issue](https://github.com/xue-lxng/qtyparse/issues/new/choose).
 Как добавить язык или исправить правило, написано в [CONTRIBUTING.md](CONTRIBUTING.md) (на английском).
 
