@@ -96,6 +96,13 @@ The example adds German.
 For maintainers.
 
 1. Set the version in `pyproject.toml`, run `uv lock` and date the entry in `CHANGELOG.md`.
+   To update the pinned build backend, run:
+
+   ```bash
+   echo "hatchling>=1.27" | uv pip compile - --universal --python-version 3.11 --generate-hashes \
+     --no-header --upgrade -o build-constraints.txt
+   ```
+
 2. Merge to `main`, then push a tag: `git tag v0.1.0 && git push origin v0.1.0`.
 
 The release workflow checks that the tagged commit is on `main` and publishes to PyPI. Before the first release, add a

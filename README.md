@@ -141,6 +141,8 @@ Add `en` to read `500 g` or `5 kg`.
   `g 400 Belarus`; with a colon, `g: 400 Belarus`, it is accepted.
 - `5G` in a phone name is read as 5 grams, and the clothing size in `T-shirt L 48` as 48 liters.
 - Milligrams, ounces and pounds are not supported.
+- Input length is not limited. Cut untrusted text before parsing, for example to 1000 characters,
+  and do not let users set `max_token_distance`: large values are slow on long texts.
 
 ## Contributing
 
