@@ -80,6 +80,8 @@ change this with `auto_accept_threshold`. Each candidate lists what affected its
 | `reversed_order` (`грамм 400`) | −0.10 |
 | `number_written_as_word` (`two liters`) | −0.08 |
 | `number_in_range_or_fraction` (`0.5-1 l`, `1/2 l`, `1½ l`) | −0.20 |
+| `number_followed_by_word` (`kg 1 grade`), only in reversed order | −0.10 |
+| `separated_by_punctuation` (`item 700, pcs`, `100/kg`) | −0.20 |
 | `possible_thousands_separator` (`1,000 g`) | −0.20 |
 | `possible_year` (`2020 г.`) | −0.20 |
 | `unit_with_trailing_dot` (`0.5 л.`) | −0.03 |
@@ -118,18 +120,27 @@ Units and numbers must be single words of letters, without spaces or digits. Wri
 trailing dot (`stk`, not `stk.`); the parser accepts both forms in text. Scripts with
 combining vowel signs, such as Hindi and Thai, are not supported.
 
-If a word means different things in two enabled languages, `QuantityParser` raises `ValueError`.
+`QuantityParser` raises `ValueError` if a word breaks these rules, if a multiplier is not a positive
+number, or if a word means different things in two enabled languages.
+
+Of the Latin units, `ru` knows only `ml`, `cl`, `l`, `lt`, `ltr`, `pcs` and `pc`, and `kk` knows none.
+Add `en` to read `500 g` or `5 kg`.
 
 ## Limitations
 
 - Multipacks are not multiplied. `6x200 ml` returns 200 ml with the status `parsed`.
 - A regular space does not group digits: `1 500 г` is read as 500 g, because in names like
-  `сорт 2 700 г` the first number is a grade. `1,500.5 g` and a non-breaking space work.
+  `сорт 2 700 г` the first number is a grade. `1,500.5 g` and a non-breaking or thin space work.
+  An apostrophe does not group digits either: `1'500 g` is read as 500 g.
 - `1,000 g` may be 1 or 1000 grams, so it gets `low_confidence`. `1,250 kg` is read as 1.25 kg.
 - Whole numbers from 1900 to 2099 before `г` may be years and get `low_confidence`. Multiples of 50,
-  such as `2000 г`, are still read as grams.
-- `5G` in a phone name is read as 5 grams.
-- Ounces and pounds are not supported.
+  such as `2000 г`, and other years, such as `1812 г.`, are still read as grams.
+- Ranges in words are not recognized: `5 to 10 kg` is read as 10 kg.
+- Weights in two units are not added up: `1 kg 500 g` is `ambiguous`.
+- A number after a unit and before a word, as in `kg 1 grade`, gets `low_confidence`. So does
+  `g 400 Belarus`; with a colon, `g: 400 Belarus`, it is accepted.
+- `5G` in a phone name is read as 5 grams, and the clothing size in `T-shirt L 48` as 48 liters.
+- Milligrams, ounces and pounds are not supported.
 
 ## Contributing
 

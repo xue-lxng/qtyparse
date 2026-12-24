@@ -8,6 +8,10 @@ from decimal import Decimal
 
 from qtyparse.models import QuantityKind, Unit
 
+# What the tokenizer sees as one word. Vocabulary words must match it to be found.
+# Any letters are allowed: a fixed alphabet would split "5 гүл" into "5 г" and "л".
+WORD_PATTERN = r"[^\W\d_²³¹¼-¾]+"
+
 
 @dataclass(frozen=True, slots=True)
 class UnitDef:
@@ -16,7 +20,7 @@ class UnitDef:
     Attributes:
         kind: What the unit measures.
         unit: Unit the value is converted to.
-        multiplier: How many grams, milliliters or pieces one such unit holds.
+        multiplier: How many grams, milliliters or pieces one such unit holds, above zero.
     """
 
     kind: QuantityKind

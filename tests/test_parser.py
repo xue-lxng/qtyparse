@@ -1,5 +1,5 @@
 import time
-from decimal import Decimal, localcontext
+from decimal import Decimal, InvalidOperation, localcontext
 
 import pytest
 
@@ -94,6 +94,7 @@ def test_number_after_a_complete_pair_is_ignored(
         ("Кувшин 1\u00a0500 мл", VOLUME, "1500"),
         ("Мука 1\u202f200 г", MASS, "1200"),
         ("10\u00a0000 шт", COUNT, "10000"),
+        ("Мука 1\u2009500 г", MASS, "1500"),
         ("1\u00a0250,5 г", MASS, "1250.5"),
         ("Артикул 12345 500 мл", VOLUME, "500"),
         ("Артикул 12\u00a03456 г", MASS, "3456"),
@@ -158,6 +159,16 @@ def test_labels_are_not_quantities(parser: QuantityParser, text: str, kind: Quan
         (".5-1 л", VOLUME),
         ("1½ л", VOLUME),
         ("1 ½ л", VOLUME),
+        ("5\u201010 кг", MASS),
+        ("5\u201110 кг", MASS),
+        ("5\u201210 кг", MASS),
+        ("5\u201510 кг", MASS),
+        ("5\u221210 кг", MASS),
+        ("5~10 кг", MASS),
+        ("5..10 кг", MASS),
+        ("5...10 кг", MASS),
+        ("5…10 кг", MASS),
+        ("1\u20442 л", VOLUME),
     ],
 )
 def test_ranges_and_fractions_are_not_accepted(
@@ -171,6 +182,91 @@ def test_ranges_and_fractions_are_not_accepted(
 @pytest.mark.parametrize("text", ["- 500 мл", "Объём - 500 мл"])
 def test_leading_dash_is_not_a_range(parser: QuantityParser, text: str) -> None:
     assert_parsed(parser, text, VOLUME, "500")
+
+
+@pytest.mark.parametrize(
+    ("text", "kind"),
+    [
+        ("Сыр 45% кг", MASS),
+        ("Сыр 45 % кг", MASS),
+        ("Творог 9% (кг)", MASS),
+        ("Молоко 3,2% л", VOLUME),
+        ("Молоко 2,5%, шт", COUNT),
+        ("Раствор 5‰ л", VOLUME),
+        ("Сыр кг 45%", MASS),
+        ("Сыр вес. кг, 45%", MASS),
+    ],
+)
+def test_percentages_are_not_quantities(
+    parser: QuantityParser, text: str, kind: QuantityKind
+) -> None:
+    assert_status(parser, text, kind, ParseStatus.not_found)
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["Яблоки 500₸/кг", "Яблоки 500 ₽ / кг", "Apples 3€/kg", "$5/kg", "$ 5/kg", "Яблоки кг 500₸"],
+)
+def test_prices_are_not_quantities(parser: QuantityParser, text: str) -> None:
+    assert_status(parser, text, MASS, ParseStatus.not_found)
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("Сыр 45% 200 г", "200"),
+        ("Сыр 200 г 45%", "200"),
+        ("Яблоки 500₸ 5 кг", "5000"),
+        ("Яблоки 5 кг 500₸/кг", "5000"),
+        ("Apples $10 5 kg", "5000"),
+    ],
+)
+def test_percentages_and_prices_do_not_hide_quantities(
+    parser: QuantityParser, text: str, expected: str
+) -> None:
+    assert_parsed(parser, text, MASS, expected)
+
+
+@pytest.mark.parametrize(
+    ("text", "kind"),
+    [
+        ("Говядина кг 1 категория", MASS),
+        ("Мясо (кг) 1 сорт", MASS),
+        ("Помидоры, кг 3 сорт", MASS),
+        ("Мясо кг 1-й сорт", MASS),
+        ("Мясо кг 1кат.", MASS),
+        ("Хлеб (шт) 1 сорт", COUNT),
+    ],
+)
+def test_grade_after_a_unit_is_not_accepted(
+    parser: QuantityParser, text: str, kind: QuantityKind
+) -> None:
+    assert_status(parser, text, kind, ParseStatus.low_confidence)
+    best = parser.extract_all(text, expected_kind=kind)[0]
+    assert Reason.number_followed_by_word in best.reasons
+
+
+@pytest.mark.parametrize("text", ["Вес, г: 400 Беларусь", "Вес (г) : 400 Беларусь"])
+def test_colon_binds_the_number_to_the_unit(parser: QuantityParser, text: str) -> None:
+    assert_parsed(parser, text, MASS, "400")
+
+
+@pytest.mark.parametrize(
+    ("text", "kind"),
+    [
+        ("ул. Абая 5, г. Москва", MASS),
+        ("Дом 5. Г. Алматы", MASS),
+        ("д. 5; л. 3", VOLUME),
+        ("арт. 700, шт", COUNT),
+        ("Яблоки 100/кг", MASS),
+    ],
+)
+def test_punctuation_before_a_unit_is_not_accepted(
+    parser: QuantityParser, text: str, kind: QuantityKind
+) -> None:
+    assert_status(parser, text, kind, ParseStatus.low_confidence)
+    best = parser.extract_all(text, expected_kind=kind)[0]
+    assert Reason.separated_by_punctuation in best.reasons
 
 
 def test_different_values_are_ambiguous(parser: QuantityParser) -> None:
@@ -298,10 +394,34 @@ def test_caller_decimal_context_is_ignored(parser: QuantityParser, text: str) ->
         assert parser.parse_one(text, expected_kind=MASS) == expected
 
 
+@pytest.mark.parametrize("text", ["① л", "Объём 0 мл", "Вода 1,5 л"])
+def test_caller_decimal_traps_are_ignored(parser: QuantityParser, text: str) -> None:
+    expected = parser.parse_one(text, expected_kind=VOLUME)
+    with localcontext() as context:
+        context.traps[InvalidOperation] = False
+        assert parser.parse_one(text, expected_kind=VOLUME) == expected
+
+
 @pytest.mark.slow
-def test_long_text_is_linear(parser: QuantityParser) -> None:
+@pytest.mark.parametrize(
+    ("prefix", "repeated", "suffix"),
+    [
+        ("", "5 мл ", ""),
+        ("1", ",000", "0"),
+        ("1", "\u00a0000", "0"),
+        ("", "1.000,", ""),
+        ("", "1-", ""),
+        ("", "5% ", ""),
+        ("", "$5 ", ""),
+        ("5", " ", "г"),
+        ("#", " ", "5 г"),
+    ],
+)
+def test_long_text_is_linear(
+    parser: QuantityParser, prefix: str, repeated: str, suffix: str
+) -> None:
     def best_time(repeats: int) -> float:
-        text = " ".join(["5 мл"] * repeats)
+        text = prefix + repeated * repeats + suffix
         timings = []
         for _ in range(3):
             started = time.perf_counter()

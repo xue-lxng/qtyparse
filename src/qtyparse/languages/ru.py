@@ -15,13 +15,14 @@ from qtyparse.languages.base import (
 RUSSIAN = Language(
     code="ru",
     units={
-        **aliases(GRAM, "г гр грамм грамма граммов"),
-        **aliases(KILOGRAM, "кг килограмм килограмма килограммов"),
+        **aliases(GRAM, "г гр грамм грамма граммы граммов"),
+        **aliases(KILOGRAM, "кг килограмм килограмма килограммы килограммов"),
         # "милилитр" is a frequent misspelling.
-        **aliases(MILLILITER, "мл миллилитр миллилитра миллилитров милилитр милилитра милилитров"),
+        **aliases(MILLILITER, "мл миллилитр миллилитра миллилитры миллилитров"),
+        **aliases(MILLILITER, "милилитр милилитра милилитры милилитров"),
         **aliases(LITER, "л литр литра литров литры"),
         **aliases(PIECE, "шт штука штуки штук"),
-        # Latin units are common on Russian packaging.
+        # Common on Russian packaging. Latin mass units come with English.
         **aliases(MILLILITER, "ml"),
         **aliases(CENTILITER, "cl"),
         **aliases(LITER, "l lt ltr"),

@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterable
 from decimal import Decimal
 from typing import TypeVar
 
-from qtyparse.languages.base import Language, UnitDef
+from qtyparse.languages.base import WORD_PATTERN, Language, UnitDef
 from qtyparse.languages.en import ENGLISH
 from qtyparse.languages.kk import KAZAKH
 from qtyparse.languages.ru import RUSSIAN
@@ -16,6 +17,9 @@ LANGUAGES: dict[str, Language] = {
 }
 
 _Meaning = TypeVar("_Meaning", UnitDef, Decimal)
+
+_UNIT_WORD = re.compile(WORD_PATTERN)
+_NUMBER_WORD = re.compile(WORD_PATTERN + r"\.?")
 
 
 def resolve_languages(languages: Iterable[str | Language] | None) -> tuple[Language, ...]:
@@ -47,16 +51,39 @@ def merge_vocabularies(
     numbers: dict[str, Decimal] = {}
     for language in languages:
         for word, definition in language.units.items():
-            _add(units, word, definition, language)
-            if len(word) > 1:
-                for suffix in language.unit_suffixes:
-                    _add(units, word + suffix, definition, language)
+            if not _is_finite(definition.multiplier) or definition.multiplier <= 0:
+                raise ValueError(
+                    f"Multiplier of {word!r} in language {language.code!r} "
+                    "must be a positive finite number"
+                )
+            suffixes = language.unit_suffixes if len(word) > 1 else ()
+            for form in (word, *(word + suffix for suffix in suffixes)):
+                _check_word(form, _UNIT_WORD, language)
+                _add(units, form, definition, language)
         for word, value in language.numbers.items():
+            _check_word(word, _NUMBER_WORD, language)
+            if not _is_finite(value) or value < 0:
+                raise ValueError(
+                    f"Value of {word!r} in language {language.code!r} "
+                    "must be a non-negative finite number"
+                )
             _add(numbers, word, value, language)
     both = units.keys() & numbers.keys()
     if both:
         raise ValueError(f"Words are both units and numbers: {', '.join(sorted(both))}")
     return units, numbers
+
+
+def _is_finite(value: Decimal) -> bool:
+    return Decimal(value).is_finite()
+
+
+def _check_word(word: str, pattern: re.Pattern[str], language: Language) -> None:
+    """Reject words that the tokenizer never produces: they would silently match nothing."""
+    if not pattern.fullmatch(word):
+        raise ValueError(
+            f"Word {word!r} of language {language.code!r} must be a single word of letters"
+        )
 
 
 def _add(target: dict[str, _Meaning], word: str, meaning: _Meaning, language: Language) -> None:

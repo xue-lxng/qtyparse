@@ -77,3 +77,35 @@ def test_unknown_language() -> None:
 def test_empty_language_list() -> None:
     with pytest.raises(ValueError, match="At least one"):
         QuantityParser([])
+
+
+@pytest.mark.parametrize("word", ["", "stk.", "fl oz", "m3", " kg", "m²", "л-лік"])
+def test_unit_that_can_never_match_is_rejected(word: str) -> None:
+    with pytest.raises(ValueError, match=r"'xx'.*single word of letters"):
+        QuantityParser([Language(code="xx", units={word: PIECE})])
+
+
+def test_unit_suffix_that_can_never_match_is_rejected() -> None:
+    language = Language(code="xx", units={"stk": PIECE}, unit_suffixes=("-er",))
+    with pytest.raises(ValueError, match=r"'stk-er'.*'xx'.*single word of letters"):
+        QuantityParser([language])
+
+
+@pytest.mark.parametrize("word", ["", "twenty one", "x2", "doz.."])
+def test_number_that_can_never_match_is_rejected(word: str) -> None:
+    with pytest.raises(ValueError, match=r"'xx'.*single word of letters"):
+        QuantityParser([Language(code="xx", units={"stk": PIECE}, numbers={word: Decimal(1)})])
+
+
+@pytest.mark.parametrize("multiplier", ["0", "-1", "NaN", "sNaN", "Infinity"])
+def test_impossible_multiplier_is_rejected(multiplier: str) -> None:
+    unit = UnitDef(COUNT, Unit.piece, Decimal(multiplier))
+    with pytest.raises(ValueError, match=r"'stk'.*'xx'.*positive finite"):
+        QuantityParser([Language(code="xx", units={"stk": unit})])
+
+
+@pytest.mark.parametrize("value", ["-1", "NaN", "Infinity"])
+def test_impossible_number_value_is_rejected(value: str) -> None:
+    language = Language(code="xx", units={"stk": PIECE}, numbers={"many": Decimal(value)})
+    with pytest.raises(ValueError, match=r"'many'.*'xx'.*non-negative finite"):
+        QuantityParser([language])

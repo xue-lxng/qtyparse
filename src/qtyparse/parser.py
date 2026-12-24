@@ -38,8 +38,9 @@ class QuantityParser:
             languages: Language codes or ``Language`` objects. All built-in languages by default.
 
         Raises:
-            ValueError: If a code is unknown, the list is empty, or a word means
-                different things in the chosen languages.
+            ValueError: If a code is unknown, the list is empty, a word means different
+                things in the chosen languages, or a language has a word or a value
+                that can never give a correct result.
         """
         self.languages = resolve_languages(languages)
         self._units, self._numbers = merge_vocabularies(self.languages)
@@ -67,12 +68,11 @@ class QuantityParser:
         if expected_kind is not None:
             expected_kind = QuantityKind(expected_kind)
 
-        found = scan(text, self._units, self._numbers)
-        distance = min(max_token_distance, found.token_count)
-        unit_indexes = {unit.index for unit in found.units}
-
         candidates = []
         with localcontext(_CONTEXT):
+            found = scan(text, self._units, self._numbers)
+            distance = min(max_token_distance, found.token_count)
+            unit_indexes = {unit.index for unit in found.units}
             for unit in found.units:
                 if expected_kind is not None and unit.definition.kind != expected_kind:
                     continue

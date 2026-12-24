@@ -13,6 +13,8 @@ NEARBY = Decimal("0.75")
 REVERSED_PENALTY = Decimal("0.10")
 WORD_PENALTY = Decimal("0.08")
 RANGE_PENALTY = Decimal("0.20")  # 0.20 is enough to fall below the default threshold
+FOLLOWED_BY_WORD_PENALTY = Decimal("0.10")  # comes on top of the reversed order
+PUNCTUATION_PENALTY = Decimal("0.20")
 THOUSANDS_PENALTY = Decimal("0.20")
 YEAR_PENALTY = Decimal("0.20")
 DOT_PENALTY = Decimal("0.03")
@@ -33,6 +35,12 @@ def score(
     if unit.index < number.index:
         confidence -= REVERSED_PENALTY
         reasons.append(Reason.reversed_order)
+        if number.describes_next_word:
+            confidence -= FOLLOWED_BY_WORD_PENALTY
+            reasons.append(Reason.number_followed_by_word)
+    elif number.before_punctuation and unit.index == number.index + 1:
+        confidence -= PUNCTUATION_PENALTY
+        reasons.append(Reason.separated_by_punctuation)
     if number.is_word:
         confidence -= WORD_PENALTY
         reasons.append(Reason.number_written_as_word)

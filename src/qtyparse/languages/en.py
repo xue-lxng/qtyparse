@@ -15,8 +15,8 @@ from qtyparse.languages.base import (
 ENGLISH = Language(
     code="en",
     units={
-        **aliases(GRAM, "g gr gram grams"),
-        **aliases(KILOGRAM, "kg kilogram kilograms"),
+        **aliases(GRAM, "g gr gm gms gram grams"),
+        **aliases(KILOGRAM, "kg kgs kilogram kilograms"),
         **aliases(MILLILITER, "ml milliliter milliliters millilitre millilitres"),
         **aliases(CENTILITER, "cl centiliter centiliters centilitre centilitres"),
         **aliases(LITER, "l lt ltr liter liters litre litres"),
