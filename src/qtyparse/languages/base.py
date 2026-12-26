@@ -20,7 +20,8 @@ class UnitDef:
     Attributes:
         kind: What the unit measures.
         unit: Unit the value is converted to.
-        multiplier: How many grams, milliliters or pieces one such unit holds, above zero.
+        multiplier: How many grams, milliliters or pieces one such unit holds, above zero,
+            up to 1000000000.
     """
 
     kind: QuantityKind
@@ -46,7 +47,7 @@ class Language:
     Attributes:
         code: Short name such as ``en``.
         units: Unit words and their meanings.
-        numbers: Number words and their values.
+        numbers: Number words and their values, from zero up to 1000000000.
         unit_suffixes: Endings allowed after units of two or more letters:
             Kazakh ``литр`` + ``лік`` = ``литрлік``.
     """

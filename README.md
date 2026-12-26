@@ -83,6 +83,8 @@ change this with `auto_accept_threshold`. Each candidate lists what affected its
 | `number_followed_by_word` (`kg 1 grade`), only in reversed order | −0.10 |
 | `separated_by_punctuation` (`item 700, pcs`, `100/kg`) | −0.20 |
 | `possible_thousands_separator` (`1,000 g`) | −0.20 |
+| `possible_price` (`$1 500 kg`), only before kilograms and liters | −0.20 |
+| `possible_split_decimal` (`1, 5 l`) | −0.20 |
 | `possible_year` (`2020 г.`) | −0.20 |
 | `unit_with_trailing_dot` (`0.5 л.`) | −0.03 |
 | `expected_dimension_match` | +0.05 |
@@ -121,7 +123,7 @@ trailing dot (`stk`, not `stk.`); the parser accepts both forms in text. Scripts
 combining vowel signs, such as Hindi and Thai, are not supported.
 
 `QuantityParser` raises `ValueError` if a word breaks these rules, if a multiplier is not a positive
-number, or if a word means different things in two enabled languages.
+`Decimal` up to 1000000000, or if a word means different things in two enabled languages.
 
 Of the Latin units, `ru` knows only `ml`, `cl`, `l`, `lt`, `ltr`, `pcs` and `pc`, and `kk` knows none.
 Add `en` to read `500 g` or `5 kg`.
@@ -135,6 +137,10 @@ Add `en` to read `500 g` or `5 kg`.
 - `1,000 g` may be 1 or 1000 grams, so it gets `low_confidence`. `1,250 kg` is read as 1.25 kg.
 - Whole numbers from 1900 to 2099 before `г` may be years and get `low_confidence`. Multiples of 50,
   such as `2000 г`, and other years, such as `1812 г.`, are still read as grams.
+- `1, 5 l` may be 1.5 liters or two numbers, so it gets `low_confidence`, and so does `0, 25 l`.
+  `1, 25 l` looks like a list, as in `Pack of 6, 500 g`, and is read as 25 liters.
+- `$1 500 kg` gets `low_confidence`, because 500 may belong to the price. `$10 500 g` is read as 500 g.
+- An address with a bracket, such as `д. 5 (г. Москва)`, is read as 5 grams.
 - Ranges in words are not recognized: `5 to 10 kg` is read as 10 kg.
 - Weights in two units are not added up: `1 kg 500 g` is `ambiguous`.
 - A number after a unit and before a word, as in `kg 1 grade`, gets `low_confidence`. So does

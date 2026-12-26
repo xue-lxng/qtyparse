@@ -17,6 +17,8 @@ FOLLOWED_BY_WORD_PENALTY = Decimal("0.10")  # comes on top of the reversed order
 PUNCTUATION_PENALTY = Decimal("0.20")
 THOUSANDS_PENALTY = Decimal("0.20")
 YEAR_PENALTY = Decimal("0.20")
+PRICE_PENALTY = Decimal("0.20")
+SPLIT_DECIMAL_PENALTY = Decimal("0.20")
 DOT_PENALTY = Decimal("0.03")
 EXPECTED_KIND_BONUS = Decimal("0.05")
 
@@ -51,6 +53,13 @@ def score(
     if number.maybe_thousands and unit.definition.multiplier < 1000:
         confidence -= THOUSANDS_PENALTY
         reasons.append(Reason.possible_thousands_separator)
+    # "$1 500 kg" is hardly 500 kg, but "$10 500 g" is a price and a usual weight.
+    if number.maybe_price and unit.definition.multiplier >= 1000:
+        confidence -= PRICE_PENALTY
+        reasons.append(Reason.possible_price)
+    if number.maybe_split_decimal:
+        confidence -= SPLIT_DECIMAL_PENALTY
+        reasons.append(Reason.possible_split_decimal)
     if _is_year(number, unit):
         confidence -= YEAR_PENALTY
         reasons.append(Reason.possible_year)

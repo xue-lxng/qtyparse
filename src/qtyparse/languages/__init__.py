@@ -18,6 +18,9 @@ LANGUAGES: dict[str, Language] = {
 
 _Meaning = TypeVar("_Meaning", UnitDef, Decimal)
 
+# Keeps every product within the 28 digits of the decimal context.
+_MAX_VALUE = Decimal(1_000_000_000)
+
 _UNIT_WORD = re.compile(WORD_PATTERN)
 _NUMBER_WORD = re.compile(WORD_PATTERN + r"\.?")
 
@@ -51,10 +54,10 @@ def merge_vocabularies(
     numbers: dict[str, Decimal] = {}
     for language in languages:
         for word, definition in language.units.items():
-            if not _is_finite(definition.multiplier) or definition.multiplier <= 0:
+            if not _is_usable(definition.multiplier) or definition.multiplier == 0:
                 raise ValueError(
                     f"Multiplier of {word!r} in language {language.code!r} "
-                    "must be a positive finite number"
+                    f"must be a positive finite Decimal up to {_MAX_VALUE}"
                 )
             suffixes = language.unit_suffixes if len(word) > 1 else ()
             for form in (word, *(word + suffix for suffix in suffixes)):
@@ -62,10 +65,10 @@ def merge_vocabularies(
                 _add(units, form, definition, language)
         for word, value in language.numbers.items():
             _check_word(word, _NUMBER_WORD, language)
-            if not _is_finite(value) or value < 0:
+            if not _is_usable(value):
                 raise ValueError(
                     f"Value of {word!r} in language {language.code!r} "
-                    "must be a non-negative finite number"
+                    f"must be a non-negative finite Decimal up to {_MAX_VALUE}"
                 )
             _add(numbers, word, value, language)
     both = units.keys() & numbers.keys()
@@ -74,8 +77,9 @@ def merge_vocabularies(
     return units, numbers
 
 
-def _is_finite(value: Decimal) -> bool:
-    return Decimal(value).is_finite()
+def _is_usable(value: object) -> bool:
+    # A float would fail only later, when a text matches.
+    return isinstance(value, Decimal) and value.is_finite() and 0 <= value <= _MAX_VALUE
 
 
 def _check_word(word: str, pattern: re.Pattern[str], language: Language) -> None:

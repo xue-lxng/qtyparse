@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import re
+import unicodedata
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from decimal import Decimal, InvalidOperation
 
 from qtyparse.languages.base import WORD_PATTERN, UnitDef
@@ -21,13 +22,10 @@ _TOKEN = re.compile(
 _POSSIBLE_THOUSANDS = re.compile(r"[1-9]\d{0,2}[.,]\d{3}")
 _SPACES = str.maketrans("", "", "\u00a0\u2009\u202f")
 _FRACTIONS = frozenset("¼½¾")
-_RANGE_SEPARATORS = frozenset(
-    # Look-alikes: hyphens and dashes, minus, fraction slash.
-    [*"-\u2010\u2011\u2012\u2013\u2014\u2015\u2212", *"/\u2044", "~", "..", "...", "…"]
-)
-_CURRENCIES = "$€£¥₸₽₴₹"
-_NOT_A_QUANTITY = re.compile(rf"\s*[%‰{_CURRENCIES}]")
-_UNIT_BREAKS = frozenset(",.;/")
+_DASHES = frozenset("-\u2010\u2011\u2012\u2013\u2014\u2015\u2212")  # hyphens, dashes, minus
+_RANGE_SEPARATORS = _DASHES | {"/", "\u2044", "~", "..", "...", "…"}  # \u2044 is a fraction slash
+_PERCENT_SIGNS = frozenset("%‰％﹪")
+_UNIT_BREAKS = frozenset(",.;:/")
 _LABEL_PREFIXES = frozenset("#№")
 
 # Longer numbers are barcodes or article numbers.
@@ -47,6 +45,8 @@ class NumberToken:
         maybe_thousands: The separator may group thousands.
         describes_next_word: ``1 сорт``, unless a colon ties the number to the text before it.
         before_punctuation: Punctuation separates it from the next token.
+        maybe_price: May continue a price: 500 in ``$1 500``.
+        maybe_split_decimal: Part of ``1, 5``, which may be 1.5.
     """
 
     value: Decimal
@@ -56,6 +56,8 @@ class NumberToken:
     maybe_thousands: bool = False
     describes_next_word: bool = False
     before_punctuation: bool = False
+    maybe_price: bool = False
+    maybe_split_decimal: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -82,6 +84,7 @@ def scan(text: str, units: Mapping[str, UnitDef], numbers: Mapping[str, Decimal]
     matches = list(_TOKEN.finditer(text))
     found_numbers: dict[int, NumberToken] = {}
     found_units: list[UnitToken] = []
+    price_index: int | None = None  # last token that is, or may continue, a price
     for index, match in enumerate(matches):
         token = match.group().lower()
         word = token.rstrip(".")
@@ -97,9 +100,23 @@ def scan(text: str, units: Mapping[str, UnitDef], numbers: Mapping[str, Decimal]
                 describes_next_word=_describes_next_word(matches, index, text),
                 before_punctuation=_is_before_punctuation(matches, index, text),
             )
-        elif _is_digits(token) and not _is_percentage_or_price(match, text):
+        elif _is_digits(token):
+            if _is_percentage_or_price(match, text):
+                price_index = index
+                continue
+            maybe_price = (
+                price_index is not None
+                and price_index == index - 1
+                and _continues_digits(matches, index, text)
+            )
+            if maybe_price:
+                price_index = index
             value = _parse_number(token)
             if value is not None:
+                is_split = index - 1 in found_numbers and _is_split_decimal(matches, index, text)
+                if is_split:
+                    left = found_numbers[index - 1]
+                    found_numbers[index - 1] = replace(left, maybe_split_decimal=True)
                 found_numbers[index] = NumberToken(
                     value,
                     index,
@@ -107,6 +124,8 @@ def scan(text: str, units: Mapping[str, UnitDef], numbers: Mapping[str, Decimal]
                     maybe_thousands=_POSSIBLE_THOUSANDS.fullmatch(token) is not None,
                     describes_next_word=_describes_next_word(matches, index, text),
                     before_punctuation=_is_before_punctuation(matches, index, text),
+                    maybe_price=maybe_price,
+                    maybe_split_decimal=is_split,
                 )
     return Scan(found_numbers, found_units, len(matches))
 
@@ -139,16 +158,57 @@ def _is_label(match: re.Match[str], text: str) -> bool:
 
 def _is_percentage_or_price(match: re.Match[str], text: str) -> bool:
     """Whether the number is ``45%``, ``500₸`` or ``$5``."""
-    if _NOT_A_QUANTITY.match(text, match.end()):
+    following = _skip_spaces(text, match.end())
+    if following < len(text) and (
+        text[following] in _PERCENT_SIGNS or _is_currency(text[following])
+    ):
         return True
     symbol = _skip_spaces_back(text, match.start())
-    if symbol < 0 or text[symbol] not in _CURRENCIES:
+    if symbol < 0 or not _is_currency(text[symbol]):
         return False
     # In "500₸ 5 кг" the sign belongs to 500, in "5 $10" to 10.
     previous = _skip_spaces_back(text, symbol)
     if previous < 0 or not text[previous].isdigit():
         return True
     return symbol == match.start() - 1 and previous < symbol - 1
+
+
+def _is_currency(char: str) -> bool:
+    return unicodedata.category(char) == "Sc"
+
+
+def _continues_digits(matches: list[re.Match[str]], index: int, text: str) -> bool:
+    """Whether a space may group the digits of this token and the previous one: ``1 500``."""
+    left, right = matches[index - 1].group(), matches[index].group()
+    return (
+        len(left) <= 3
+        and left.isdigit()
+        and len(right) == 3
+        and right.isdigit()
+        and _gap(matches, index - 1, text) == " "
+    )
+
+
+def _is_split_decimal(matches: list[re.Match[str]], index: int, text: str) -> bool:
+    """Whether the token and the previous one may be ``1,5`` typed with a space.
+
+    Lists such as ``Pack of 6, 500 g`` look the same, so only one digit after the comma
+    counts, or any digits after ``0,``.
+    """
+    left, right = matches[index - 1].group(), matches[index].group()
+    if not (left.isdigit() and right.isdigit() and (left == "0" or len(right) == 1)):
+        return False
+    start = matches[index - 1].start()
+    if start > 0 and text[start - 1].isalpha():  # "С1, 5 шт"
+        return False
+    return _gap(matches, index - 1, text).strip() == ","
+
+
+def _skip_spaces(text: str, position: int) -> int:
+    """Index of the first non-space character from ``position`` on, or the text length."""
+    while position < len(text) and text[position].isspace():
+        position += 1
+    return position
 
 
 def _skip_spaces_back(text: str, end: int) -> int:
@@ -166,11 +226,17 @@ def _describes_next_word(matches: list[re.Match[str]], index: int, text: str) ->
     if index > 0 and ":" in _gap(matches, index - 1, text):
         return False
     gap = _gap(matches, index, text)
-    return gap == "-" or not gap.strip()
+    return gap in _DASHES or not gap.strip()
 
 
 def _is_before_punctuation(matches: list[re.Match[str]], index: int, text: str) -> bool:
-    return index + 1 < len(matches) and not _UNIT_BREAKS.isdisjoint(_gap(matches, index, text))
+    """Whether ``5, г``, ``5: г`` or ``5 - г`` follows, but not ``5-г``."""
+    if index + 1 == len(matches):
+        return False
+    gap = _gap(matches, index, text)
+    if not _UNIT_BREAKS.isdisjoint(gap):
+        return True
+    return gap.strip() in _DASHES and gap[0].isspace() and gap[-1].isspace()
 
 
 def _gap(matches: list[re.Match[str]], index: int, text: str) -> str:
@@ -180,9 +246,7 @@ def _gap(matches: list[re.Match[str]], index: int, text: str) -> str:
 
 def _is_range_part(matches: list[re.Match[str]], index: int, text: str) -> bool:
     """Whether the number is part of ``0,5-1``, ``1/2`` or ``1½``."""
-    position = matches[index].end()
-    while position < len(text) and text[position].isspace():
-        position += 1
+    position = _skip_spaces(text, matches[index].end())
     if position < len(text) and text[position] in _FRACTIONS:
         return True
     for left, right in ((index - 1, index), (index, index + 1)):

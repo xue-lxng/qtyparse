@@ -195,6 +195,8 @@ def test_leading_dash_is_not_a_range(parser: QuantityParser, text: str) -> None:
         ("Раствор 5‰ л", VOLUME),
         ("Сыр кг 45%", MASS),
         ("Сыр вес. кг, 45%", MASS),
+        ("Сыр 45％ кг", MASS),
+        ("Сыр 45﹪ кг", MASS),
     ],
 )
 def test_percentages_are_not_quantities(
@@ -205,7 +207,19 @@ def test_percentages_are_not_quantities(
 
 @pytest.mark.parametrize(
     "text",
-    ["Яблоки 500₸/кг", "Яблоки 500 ₽ / кг", "Apples 3€/kg", "$5/kg", "$ 5/kg", "Яблоки кг 500₸"],
+    [
+        "Яблоки 500₸/кг",
+        "Яблоки 500 ₽ / кг",
+        "Apples 3€/kg",
+        "$5/kg",
+        "$ 5/kg",
+        "Яблоки кг 500₸",
+        "Яблоки 500₾ кг",
+        "Яблоки 500 ₼ кг",
+        "Яблоки 500₺ кг",
+        "Apples 50¢ kg",
+        "Apples ＄5 kg",
+    ],
 )
 def test_prices_are_not_quantities(parser: QuantityParser, text: str) -> None:
     assert_status(parser, text, MASS, ParseStatus.not_found)
@@ -235,6 +249,9 @@ def test_percentages_and_prices_do_not_hide_quantities(
         ("Помидоры, кг 3 сорт", MASS),
         ("Мясо кг 1-й сорт", MASS),
         ("Мясо кг 1кат.", MASS),
+        ("Мясо кг 1\u2010й сорт", MASS),
+        ("Мясо кг 1\u2011й сорт", MASS),
+        ("Мясо кг 1\u2013й сорт", MASS),
         ("Хлеб (шт) 1 сорт", COUNT),
     ],
 )
@@ -259,6 +276,10 @@ def test_colon_binds_the_number_to_the_unit(parser: QuantityParser, text: str) -
         ("д. 5; л. 3", VOLUME),
         ("арт. 700, шт", COUNT),
         ("Яблоки 100/кг", MASS),
+        ("дом 5: г. Москва", MASS),
+        ("дом 5 - г. Москва", MASS),
+        ("дом 5 \u2013 г. Москва", MASS),
+        ("дом 5 \u2014 г. Москва", MASS),
     ],
 )
 def test_punctuation_before_a_unit_is_not_accepted(
@@ -267,6 +288,72 @@ def test_punctuation_before_a_unit_is_not_accepted(
     assert_status(parser, text, kind, ParseStatus.low_confidence)
     best = parser.extract_all(text, expected_kind=kind)[0]
     assert Reason.separated_by_punctuation in best.reasons
+
+
+@pytest.mark.parametrize("text", ["Рис 500-г", "Рис 500 (г)", "Рис 500 -г"])
+def test_hyphen_or_bracket_before_a_unit_is_accepted(parser: QuantityParser, text: str) -> None:
+    assert_parsed(parser, text, MASS, "500")
+
+
+@pytest.mark.parametrize(
+    "text", ["Rice $1 500 kg", "Rice $ 1 500 kg", "Рис ₸12 500 кг", "Rice $1 250 500 kg"]
+)
+def test_spaced_price_is_not_accepted(parser: QuantityParser, text: str) -> None:
+    assert_status(parser, text, MASS, ParseStatus.low_confidence)
+    best = parser.extract_all(text, expected_kind=MASS)[0]
+    assert Reason.possible_price in best.reasons
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("Rice $10 500 g", "500"),
+        ("Rice $10 25 kg", "25000"),
+        ("Rice $1000 500 kg", "500000"),
+        ("Rice $10, 500 kg", "500000"),
+        ("Rice 10$ 500 kg", "500000"),
+        ("Rice 1 500 kg", "500000"),
+        ("Rice $1 500 5 kg", "5000"),
+    ],
+)
+def test_weight_after_a_price_is_accepted(parser: QuantityParser, text: str, expected: str) -> None:
+    assert_parsed(parser, text, MASS, expected)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Сок 0, 5 л",
+        "Сок 0, 25 л",
+        "Сок 1, 5 л",
+        "Сок 1 , 5 л",
+        "Сок 1,\u00a05 л",
+        "Объём, литр: 1, 5",
+    ],
+)
+def test_split_decimal_is_not_accepted(parser: QuantityParser, text: str) -> None:
+    assert_status(parser, text, VOLUME, ParseStatus.low_confidence)
+    best = parser.extract_all(text, expected_kind=VOLUME)[0]
+    assert Reason.possible_split_decimal in best.reasons
+
+
+@pytest.mark.parametrize(
+    ("text", "kind", "expected"),
+    [
+        ("Pack of 6, 500 g", MASS, "500"),
+        ("Мука №1, 2 кг", MASS, "2000"),
+        ("Яйца С1, 5 шт", COUNT, "5"),
+        ("Яйца С0, 10 шт", COUNT, "10"),
+        ("Сыр 45%, 5 кг", MASS, "5000"),
+        ("Сок 0,5 л, 6 шт", COUNT, "6"),
+        ("Молоко 3,2, 1 л", VOLUME, "1000"),
+        ("Мука 1, 2,5 кг", MASS, "2500"),
+    ],
+)
+def test_comma_in_a_list_is_not_a_split_decimal(
+    parser: QuantityParser, text: str, kind: QuantityKind, expected: str
+) -> None:
+    assert_parsed(parser, text, kind, expected)
 
 
 def test_different_values_are_ambiguous(parser: QuantityParser) -> None:
@@ -413,6 +500,8 @@ def test_caller_decimal_traps_are_ignored(parser: QuantityParser, text: str) -> 
         ("", "1-", ""),
         ("", "5% ", ""),
         ("", "$5 ", ""),
+        ("$1", " 500", " kg"),
+        ("", "1, ", ""),
         ("5", " ", "г"),
         ("#", " ", "5 г"),
     ],

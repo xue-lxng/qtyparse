@@ -1,4 +1,5 @@
 from decimal import Decimal
+from typing import Any
 
 import pytest
 
@@ -109,3 +110,35 @@ def test_impossible_number_value_is_rejected(value: str) -> None:
     language = Language(code="xx", units={"stk": PIECE}, numbers={"many": Decimal(value)})
     with pytest.raises(ValueError, match=r"'many'.*'xx'.*non-negative finite"):
         QuantityParser([language])
+
+
+@pytest.mark.parametrize("multiplier", [0.5, 1, True, "1", None])
+def test_multiplier_of_a_wrong_type_is_rejected(multiplier: Any) -> None:
+    unit = UnitDef(COUNT, Unit.piece, multiplier)
+    with pytest.raises(ValueError, match=r"'stk'.*'xx'.*Decimal"):
+        QuantityParser([Language(code="xx", units={"stk": unit})])
+
+
+@pytest.mark.parametrize("value", [0.5, 1, True, "1", None])
+def test_number_value_of_a_wrong_type_is_rejected(value: Any) -> None:
+    language = Language(code="xx", units={"stk": PIECE}, numbers={"many": value})
+    with pytest.raises(ValueError, match=r"'many'.*'xx'.*Decimal"):
+        QuantityParser([language])
+
+
+@pytest.mark.parametrize("value", ["1000000001", "1e25", "1e999999"])
+def test_too_large_values_are_rejected(value: str) -> None:
+    unit = UnitDef(COUNT, Unit.piece, Decimal(value))
+    with pytest.raises(ValueError, match=r"'stk'.*'xx'.*up to 1000000000"):
+        QuantityParser([Language(code="xx", units={"stk": unit})])
+    language = Language(code="xx", units={"stk": PIECE}, numbers={"many": Decimal(value)})
+    with pytest.raises(ValueError, match=r"'many'.*'xx'.*up to 1000000000"):
+        QuantityParser([language])
+
+
+def test_largest_allowed_values_give_an_exact_result() -> None:
+    largest = Decimal(1_000_000_000)
+    unit = UnitDef(COUNT, Unit.piece, largest)
+    parser = QuantityParser([Language(code="xx", units={"stk": unit}, numbers={"many": largest})])
+    assert_parsed(parser, "many stk", COUNT, "1000000000000000000")
+    assert_parsed(parser, "999999999 stk", COUNT, "999999999000000000")
