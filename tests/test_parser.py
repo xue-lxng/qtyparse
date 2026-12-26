@@ -347,6 +347,15 @@ def test_split_decimal_is_not_accepted(parser: QuantityParser, text: str) -> Non
 
 
 @pytest.mark.parametrize(
+    "text", ["1,000,000,5 г", "1.000.000.5 г", "1.000.0005 г", "1,5,5 г", "1.2.3 г", "1,2,3 кг"]
+)
+def test_piece_of_a_malformed_number_is_not_accepted(parser: QuantityParser, text: str) -> None:
+    assert_status(parser, text, MASS, ParseStatus.low_confidence)
+    best = parser.extract_all(text, expected_kind=MASS)[0]
+    assert Reason.possible_split_decimal in best.reasons
+
+
+@pytest.mark.parametrize(
     ("text", "kind", "expected"),
     [
         ("Pack of 6, 500 g", MASS, "500"),

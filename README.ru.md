@@ -85,7 +85,7 @@ assert found == {("10", "pcs"), ("600", "g")}
 | `separated_by_punctuation` (`дом 5, г. Москва`, `100/кг`) | −0.20 |
 | `possible_thousands_separator` (`1,000 г`) | −0.20 |
 | `possible_price` (`$1 500 кг`), только перед килограммами и литрами | −0.20 |
-| `possible_split_decimal` (`1, 5 л`) | −0.20 |
+| `possible_split_decimal` (`1, 5 л`, `1,000,000,5 г`) | −0.20 |
 | `possible_year` (`2020 г.`) | −0.20 |
 | `unit_with_trailing_dot` (`0.5 л.`) | −0.03 |
 | `expected_dimension_match` | +0.05 |

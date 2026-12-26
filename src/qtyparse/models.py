@@ -52,7 +52,7 @@ class Reason(StrEnum):
         separated_by_punctuation: ``дом 5, г. Москва`` or ``100/кг``.
         possible_thousands_separator: ``1,000 g`` may be 1 or 1000 grams.
         possible_price: 500 in ``$1 500 kg``.
-        possible_split_decimal: ``1, 5 л`` may be 1.5 liters.
+        possible_split_decimal: ``1, 5 л`` may be 1.5 liters, ``1,5,5 л`` is malformed.
         possible_year: ``2020 г.``
         unit_with_trailing_dot: ``0.5 л.``
         expected_dimension_match: The unit has the requested kind.

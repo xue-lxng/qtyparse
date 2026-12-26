@@ -46,7 +46,7 @@ class NumberToken:
         describes_next_word: ``1 сорт``, unless a colon ties the number to the text before it.
         before_punctuation: Punctuation separates it from the next token.
         maybe_price: May continue a price: 500 in ``$1 500``.
-        maybe_split_decimal: Part of ``1, 5``, which may be 1.5.
+        maybe_split_decimal: Part of ``1, 5``, which may be 1.5, or of ``1,5,5``.
     """
 
     value: Decimal
@@ -193,15 +193,19 @@ def _is_split_decimal(matches: list[re.Match[str]], index: int, text: str) -> bo
     """Whether the token and the previous one may be ``1,5`` typed with a space.
 
     Lists such as ``Pack of 6, 500 g`` look the same, so only one digit after the comma
-    counts, or any digits after ``0,``.
+    counts, or any digits after ``0,``. Without a space both are pieces of one malformed
+    number: ``1,000,000,5``.
     """
     left, right = matches[index - 1].group(), matches[index].group()
+    gap = _gap(matches, index - 1, text)
+    if gap in (",", ".") and _is_digits(left):
+        return True
     if not (left.isdigit() and right.isdigit() and (left == "0" or len(right) == 1)):
         return False
     start = matches[index - 1].start()
     if start > 0 and text[start - 1].isalpha():  # "С1, 5 шт"
         return False
-    return _gap(matches, index - 1, text).strip() == ","
+    return gap.strip() == ","
 
 
 def _skip_spaces(text: str, position: int) -> int:
