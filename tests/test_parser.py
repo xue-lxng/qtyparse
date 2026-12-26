@@ -1,5 +1,6 @@
 import time
 from decimal import Decimal, InvalidOperation, localcontext
+from typing import Any
 
 import pytest
 
@@ -159,6 +160,8 @@ def test_labels_are_not_quantities(parser: QuantityParser, text: str, kind: Quan
         (".5-1 л", VOLUME),
         ("1½ л", VOLUME),
         ("1 ½ л", VOLUME),
+        ("1¼ л", VOLUME),
+        ("2¾ л", VOLUME),
         ("5\u201010 кг", MASS),
         ("5\u201110 кг", MASS),
         ("5\u201210 кг", MASS),
@@ -219,6 +222,8 @@ def test_percentages_are_not_quantities(
         "Яблоки 500₺ кг",
         "Apples 50¢ kg",
         "Apples ＄5 kg",
+        "Рис №5 $10 кг",
+        "Rice 5 $10/kg",
     ],
 )
 def test_prices_are_not_quantities(parser: QuantityParser, text: str) -> None:
@@ -233,6 +238,8 @@ def test_prices_are_not_quantities(parser: QuantityParser, text: str) -> None:
         ("Яблоки 500₸ 5 кг", "5000"),
         ("Яблоки 5 кг 500₸/кг", "5000"),
         ("Apples $10 5 kg", "5000"),
+        ("Яблоки 500 ₸ 5 кг", "5000"),
+        ("Яблоки 500₸5 кг", "5000"),
     ],
 )
 def test_percentages_and_prices_do_not_hide_quantities(
@@ -290,7 +297,7 @@ def test_punctuation_before_a_unit_is_not_accepted(
     assert Reason.separated_by_punctuation in best.reasons
 
 
-@pytest.mark.parametrize("text", ["Рис 500-г", "Рис 500 (г)", "Рис 500 -г"])
+@pytest.mark.parametrize("text", ["Рис 500-г", "Рис 500 (г)", "Рис 500 -г", "Рис 500- г"])
 def test_hyphen_or_bracket_before_a_unit_is_accepted(parser: QuantityParser, text: str) -> None:
     assert_parsed(parser, text, MASS, "500")
 
@@ -314,6 +321,8 @@ def test_spaced_price_is_not_accepted(parser: QuantityParser, text: str) -> None
         ("Rice 10$ 500 kg", "500000"),
         ("Rice 1 500 kg", "500000"),
         ("Rice $1 500 5 kg", "5000"),
+        ("$5 рис 1 500 кг", "500000"),
+        ("$1,5 500 кг", "500000"),
     ],
 )
 def test_weight_after_a_price_is_accepted(parser: QuantityParser, text: str, expected: str) -> None:
@@ -348,6 +357,7 @@ def test_split_decimal_is_not_accepted(parser: QuantityParser, text: str) -> Non
         ("Сок 0,5 л, 6 шт", COUNT, "6"),
         ("Молоко 3,2, 1 л", VOLUME, "1000"),
         ("Мука 1, 2,5 кг", MASS, "2500"),
+        ("Сок 0, 1,5 л", VOLUME, "1500"),
     ],
 )
 def test_comma_in_a_list_is_not_a_split_decimal(
@@ -360,11 +370,9 @@ def test_different_values_are_ambiguous(parser: QuantityParser) -> None:
     assert_status(parser, "250 г + 100 г в подарок", MASS, ParseStatus.ambiguous)
 
 
-def test_number_word_lowers_confidence(parser: QuantityParser) -> None:
-    word = parser.extract_all("два литра воды")[0]
-    digit = parser.extract_all("2 литра воды")[0]
-    assert Reason.number_written_as_word in word.reasons
-    assert word.confidence < digit.confidence
+@pytest.mark.parametrize("text", ["250 г, 250 г", "0,250 кг (250 г)"])
+def test_repeated_value_is_not_ambiguous(parser: QuantityParser, text: str) -> None:
+    assert_parsed(parser, text, MASS, "250")
 
 
 @pytest.mark.parametrize(
@@ -445,7 +453,7 @@ def test_decimal_without_leading_zero(parser: QuantityParser, text: str, expecte
     assert_parsed(parser, text, VOLUME, expected)
 
 
-@pytest.mark.parametrize("text", ["Вино 2020 г.", "Монета 1997 г", "1999г"])
+@pytest.mark.parametrize("text", ["Вино 2020 г.", "Монета 1997 г", "1999г", "1901 г", "2099 г"])
 def test_years_are_not_accepted(parser: QuantityParser, text: str) -> None:
     assert_status(parser, text, MASS, ParseStatus.low_confidence)
 
@@ -465,13 +473,54 @@ def test_weights_are_not_years(parser: QuantityParser, text: str, expected: str)
     assert_parsed(parser, text, MASS, expected)
 
 
-def test_kind_is_validated(parser: QuantityParser) -> None:
+def test_kind_can_be_a_string(parser: QuantityParser) -> None:
     assert_parsed(parser, "5 г", "mass", "5")  # type: ignore[arg-type]
-    for kind in ("weight", None):
-        with pytest.raises(ValueError, match="not a valid QuantityKind"):
-            parser.parse_one("5 г", expected_kind=kind)  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize("kind", ["weight", None])
+def test_parse_one_rejects_unknown_kind(parser: QuantityParser, kind: Any) -> None:
+    with pytest.raises(ValueError, match="not a valid QuantityKind"):
+        parser.parse_one("5 г", expected_kind=kind)
+
+
+def test_extract_all_rejects_unknown_kind(parser: QuantityParser) -> None:
     with pytest.raises(ValueError, match="not a valid QuantityKind"):
         parser.extract_all("5 г", expected_kind="weight")  # type: ignore[arg-type]
+
+
+# These results are known limitations from the README, not goals. Update both together.
+@pytest.mark.parametrize(
+    ("text", "kind", "expected"),
+    [
+        ("6x200 ml", VOLUME, "200"),
+        ("1 500 г", MASS, "500"),
+        ("1'500 g", MASS, "500"),
+        ("1812 г.", MASS, "1812"),
+        ("1, 25 l", VOLUME, "25000"),
+        ("д. 5 (г. Москва)", MASS, "5"),
+        ("5 to 10 kg", MASS, "10000"),
+        ("Phone 5G", MASS, "5"),
+        ("T-shirt L 48", VOLUME, "48000"),
+    ],
+)
+def test_documented_misreads(
+    parser: QuantityParser, text: str, kind: QuantityKind, expected: str
+) -> None:
+    assert_parsed(parser, text, kind, expected)
+
+
+@pytest.mark.parametrize(
+    ("text", "status"),
+    [
+        ("1 kg 500 g", ParseStatus.ambiguous),
+        ("g 400 Belarus", ParseStatus.low_confidence),
+        ("5 mg", ParseStatus.not_found),
+        ("5 oz", ParseStatus.not_found),
+        ("5 lb", ParseStatus.not_found),
+    ],
+)
+def test_documented_rejections(parser: QuantityParser, text: str, status: ParseStatus) -> None:
+    assert_status(parser, text, MASS, status)
 
 
 @pytest.mark.parametrize("text", ["Мука 1500 г", "250 г, гр. 400", "два кг", "12,345678 кг"])

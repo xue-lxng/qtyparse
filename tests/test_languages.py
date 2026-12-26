@@ -32,6 +32,13 @@ def test_other_languages_are_ignored(code: str, text: str) -> None:
     assert_status(QuantityParser([code]), text, MASS, ParseStatus.not_found)
 
 
+@pytest.mark.parametrize(("text", "kind"), [("5 глық", MASS), ("5 лдік", VOLUME)])
+def test_suffixes_are_not_added_to_one_letter_units(
+    parser: QuantityParser, text: str, kind: QuantityKind
+) -> None:
+    assert_status(parser, text, kind, ParseStatus.not_found)
+
+
 def test_single_language_without_a_list() -> None:
     assert_parsed(QuantityParser("kk"), "Ұн 2 келі", MASS, "2000")
 
@@ -57,16 +64,19 @@ def test_abbreviation_can_be_both_unit_and_number() -> None:
 
 
 @pytest.mark.parametrize(
-    "other",
+    ("other", "message"),
     [
-        Language(code="xx", units={"г": PIECE}),
-        Language(code="xx", units={}, numbers={"два": Decimal(3)}),
-        Language(code="xx", units={}, numbers={"кг": Decimal(3)}),
+        (Language(code="xx", units={"г": PIECE}), "'г'.*'xx'.*another meaning"),
+        (
+            Language(code="xx", units={}, numbers={"два": Decimal(3)}),
+            "'два'.*'xx'.*another meaning",
+        ),
+        (Language(code="xx", units={}, numbers={"кг": Decimal(3)}), "both units and numbers: кг"),
     ],
     ids=["unit", "number", "unit and number"],
 )
-def test_conflicting_words_are_rejected(other: Language) -> None:
-    with pytest.raises(ValueError, match=r"'г'.*'xx'|'два'.*'xx'|both units and numbers: кг"):
+def test_conflicting_words_are_rejected(other: Language, message: str) -> None:
+    with pytest.raises(ValueError, match=message):
         QuantityParser(["ru", other])
 
 

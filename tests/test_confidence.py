@@ -62,6 +62,40 @@ def test_default_ambiguity_delta(parser: QuantityParser) -> None:
     assert_parsed(parser, "250 г, гр. 400", MASS, "250")  # 1.00 and 0.87
 
 
+@pytest.mark.parametrize(
+    ("text", "threshold", "status"),
+    [
+        ("250-300 г", "0", ParseStatus.parsed),
+        ("два кг", "0.95", ParseStatus.low_confidence),  # 0.92
+        ("5 г", "1.00", ParseStatus.parsed),  # exactly 1.00
+    ],
+)
+def test_custom_threshold(
+    parser: QuantityParser, text: str, threshold: str, status: ParseStatus
+) -> None:
+    result = parser.parse_one(text, expected_kind=MASS, auto_accept_threshold=Decimal(threshold))
+    assert result.status is status
+
+
+@pytest.mark.parametrize(
+    ("delta", "status"),
+    [("0.09", ParseStatus.parsed), ("0.10", ParseStatus.ambiguous)],
+)
+def test_custom_ambiguity_delta(parser: QuantityParser, delta: str, status: ParseStatus) -> None:
+    result = parser.parse_one(
+        "250 г, грамм 400",  # 1.00 and 0.90
+        expected_kind=MASS,
+        ambiguity_delta=Decimal(delta),
+    )
+    assert result.status is status
+
+
+def test_wider_ambiguity_delta(parser: QuantityParser) -> None:
+    text = "250 г, гр. 400"  # 1.00 and 0.87
+    result = parser.parse_one(text, expected_kind=MASS, ambiguity_delta=Decimal("0.13"))
+    assert result.status is ParseStatus.ambiguous
+
+
 def test_equal_candidates_keep_text_order(parser: QuantityParser) -> None:
     candidates = parser.extract_all("250 г + 100 г")
     assert [candidate.quantity.value for candidate in candidates] == [250, 100]
